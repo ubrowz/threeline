@@ -3114,15 +3114,18 @@ function vexEngrave(sec, sys, barNo, opts, W){
     }
     if (!n.link || !a || !b) return;
     const tie = { first_note: a.t, last_note: b.t, first_indices: [0], last_indices: [0] };
+    // A note tied into has no number on the tab, only a ghost; VexFlow's tab
+    // ties need a fret at both ends, so there the mark goes on the staff only.
+    const onTab = a.t instanceof VF.TabNote && b.t instanceof VF.TabNote;
     if (n.link === "slide"){
-      new VF.TabSlide(tie).setContext(ctx).draw();
+      if (onTab) new VF.TabSlide(tie).setContext(ctx).draw();
       const y1 = a.s.getYs()[0], y2 = b.s.getYs()[0];
       ctx.save(); ctx.setLineWidth(1.3); ctx.beginPath();
       ctx.moveTo(a.s.getNoteHeadEndX() + 4, y1); ctx.lineTo(b.s.getNoteHeadBeginX() - 4, y2);
       ctx.stroke(); ctx.restore();
     } else {
       const up = gripMidis(nx)[0] >= gripMidis(n)[0];
-      (up ? VF.TabTie.createHammeron(tie) : VF.TabTie.createPulloff(tie)).setContext(ctx).draw();
+      if (onTab) (up ? VF.TabTie.createHammeron(tie) : VF.TabTie.createPulloff(tie)).setContext(ctx).draw();
       new VF.Curve(a.s, b.s, {}).setContext(ctx).draw();
     }
   });
