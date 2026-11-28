@@ -509,8 +509,9 @@
           <select class="fld" id="fKeyEdit" title="Key of the piece. Sets the key signature and how notes are spelled on the staff, in Staff + TAB and the standard views. Saved with the song; the three rows are unaffected."></select>
         </div>
         <div class="row row--editkey"><label>View</label>
-          <select class="fld" id="fEditView" title="What to edit in: the three rows, or a bass-clef staff over a tab staff. Either way the same notes are saved — click a line of the tab staff to move a note onto that string.">
+          <select class="fld" id="fEditView" title="What to edit in: a bass-clef staff over a tab staff, the same with the note names under it, or the three rows. Either way the same notes are saved — click a line of the tab staff to move a note onto that string.">
             <option value="stafftab">Staff + TAB</option>
+            <option value="stafftabn">Staff + TAB + names</option>
             <option value="tab">Tab — three rows</option>
           </select>
         </div>
@@ -692,6 +693,7 @@
             <option value="standard">Standard — bass clef</option>
             <option value="treble">Standard — treble clef</option>
             <option value="stafftab">Staff + TAB</option>
+            <option value="stafftabn">Staff + TAB + names</option>
             <option value="chords">Chords — changes only</option>
             <option value="lyrics">Chords + lyrics</option>
           </select>
@@ -2929,7 +2931,8 @@ function drawVexSystem(secIdx, sec, sys, barNo, opts){
   while (lo > 0 && isTiedInto(notes, lo)) lo--;
   const slurs = slurPairs(notes).filter(p => p.to >= firstI && p.from <= lastI).map(p => [p.from, p.to]);
   const key = JSON.stringify([lo, notes.slice(lo, lastI + 2), slurs, sys.measures.map(m => [m.x, m.w, m.showSig, m.sig, m.items.map(it => it.i)]),
-                              barNo, song.key || "C", tuning(), W, opts, secIdx === 0]);
+                              barNo, song.key || "C", tuning(), W, opts, secIdx === 0,
+                              opts.names ? [song.naming, song.octaves] : 0]);
   let d = vxCache.get(key);
   if (!d){
     d = vexEngrave(sec, sys, barNo, opts, W);
@@ -2980,7 +2983,7 @@ function drawVexSystem(secIdx, sec, sys, barNo, opts){
 function vexEngrave(sec, sys, barNo, opts, W){
   const VF = Vex.Flow;
   const notes = sec.notes;
-  const { showLyrics, showChords, showEnds, showExpr } = opts;
+  const { showLyrics, showChords, showEnds, showExpr, names } = opts;
   const fifths = keyFifths();
   const spell = keySpell(fifths);
   const keyId = song.key && KEYS.some(k => k.id === song.key) ? song.key : "C";
@@ -3177,9 +3180,23 @@ function vexEngrave(sec, sys, barNo, opts, W){
     ctx.fillText(`${here.repTimes || 2}x`, stave.getX() + stave.getWidth() - 18, top - 8); ctx.restore();
   }
 
-  // ---- words under the tab: expression, then lyrics
+  // ---- words under the tab: note names, expression, then lyrics
   const xOf = i => { const v = vfOf.get(i); return v ? (v.s.getNoteHeadBeginX() + v.s.getNoteHeadEndX()) / 2 : 0; };
   let below = tabBot + 22;
+  if (names){
+    below += 5;                    // clear of a fret on the bottom string
+    // The note names, under the notes they name: none
+    // for a rest, a dead note, a grip, or a note tied into.
+    ctx.save(); ctx.setFont(VX_FONT, 11, "500"); ctx.setFillStyle("#1b1d21");
+    for (const m of sys.measures) for (const it of m.items){
+      const n = notes[it.i];
+      if (n.rest || n.dead || n.stack.length || isTiedInto(notes, it.i)) continue;
+      const t = nameOf(n);
+      ctx.fillText(t, xOf(it.i) - textW(t, "500 11px " + VX_FONT) / 2, below);
+    }
+    ctx.restore();
+    below += 16;
+  }
   if (showExpr){
     for (const m of sys.measures) for (const it of m.items){
       const e = notes[it.i].expr;
@@ -3265,7 +3282,7 @@ function vexEngrave(sec, sys, barNo, opts, W){
   const tabY = Array.from({ length: nStr }, (_, st) => staves[0].tabS.getYForLine(nStr - 1 - st));
   return { inner, y0, h: yEnd - y0, at, endX, tabY,
            staffTop: top, staffBot: tabBot,
-           hitTop: top - 16, hitBot: tabBot + 10 };
+           hitTop: top - 16, hitBot: tabBot + (names ? 31 : 10) };
 }
 
 // The "Chords" Practice view: bars and their chord symbols, nothing else — a
@@ -3429,7 +3446,8 @@ function scoreHtml(){
 
   const chordView = practice && notation === "chords";
   const stdView   = practice && (notation === "standard" || notation === "treble");
-  const vexView   = notation === "stafftab";            // edited in as well as read
+  const vexView   = notation === "stafftab" || notation === "stafftabn";   // edited in as well as read
+  const vexNames  = notation === "stafftabn" && showNames();
   staffClef = notation === "treble" ? "treble" : "bass";
   const lyricView = practice && notation === "lyrics";
 
@@ -3481,7 +3499,7 @@ function scoreHtml(){
       const svg = chordView || lyricView
         ? drawChordSystem(si, sec, sys, barNo, { showEnds, lyrics: lyricRow })
         : vexView
-        ? drawVexSystem(si, sec, sys, barNo, { showLyrics, showChords, showEnds, showExpr })
+        ? drawVexSystem(si, sec, sys, barNo, { showLyrics, showChords, showEnds, showExpr, names: vexNames })
         : stdView
         ? drawStaffSystem(si, sec, sys, barNo, { showLyrics, showChords, showTups, showEnds, showExpr })
         : drawSystem(si, sec, sys, showLyrics, showChords, barNo, showTups, showEnds, showExpr);
@@ -3722,13 +3740,13 @@ let readCols = 1, readColsFit = false;   // full screen in one column or two
 let entryMode = "frets";   // Edit: digits are frets, or ("names") letters are note names
 let practice = false;      // the music is fixed; only moving about and playing
 let panel = false;         // narrow screens: show the setup column instead of the sheet
-let notation = "stafftab"; // "tab" | "standard" | "treble" | "stafftab" | "chords" | "lyrics"
+let notation = "stafftab"; // "tab" | "standard" | "treble" | "stafftab" | "stafftabn" | "chords" | "lyrics"
 // Tab and Staff + TAB can be edited in; the rest are Practice-only views. The
 // one edited in is kept with the preferences, and leaving Practice returns to it.
-const EDIT_VIEWS = ["tab", "stafftab"];
+const EDIT_VIEWS = ["tab", "stafftab", "stafftabn"];   // stafftabn: Staff + TAB with the names under it
 let editView = "stafftab";   // the default; Tab is a choice in Song → View
 function setNotation(v){
-  notation = ["standard", "treble", "stafftab", "chords", "lyrics"].includes(v) ? v : "tab";
+  notation = ["standard", "treble", "stafftab", "stafftabn", "chords", "lyrics"].includes(v) ? v : "tab";
   if (!practice && !EDIT_VIEWS.includes(notation)) notation = editView;
   if (!practice && editView !== notation){ editView = notation; savePrefs(); }
   render();
