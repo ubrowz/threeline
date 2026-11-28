@@ -506,13 +506,12 @@
           <span class="muted">bpm</span>
         </div>
         <div class="row row--editkey"><label>Key</label>
-          <select class="fld" id="fKeyEdit" title="Key of the piece. Sets the key signature and how notes are spelled on the staff, in Staff + TAB and the standard views. Saved with the song; the three rows are unaffected."></select>
+          <select class="fld" id="fKeyEdit" title="Key of the piece. Sets the key signature and how notes are spelled on the staff. Saved with the song; the tab is unaffected."></select>
         </div>
         <div class="row row--editkey"><label>View</label>
-          <select class="fld" id="fEditView" title="What to edit in: a bass-clef staff over a tab staff, the same with the note names under it, or the three rows. Either way the same notes are saved — click a line of the tab staff to move a note onto that string.">
+          <select class="fld" id="fEditView" title="A bass-clef staff over a tab staff, with or without the note names under it. Either way the same notes are saved — click a line of the tab staff to move a note onto that string.">
             <option value="stafftab">Staff + TAB</option>
             <option value="stafftabn">Staff + TAB + names</option>
-            <option value="tab">Tab — three rows</option>
           </select>
         </div>
         <div class="row"><label>Show tempo</label>
@@ -539,7 +538,7 @@
           </select>
         </div>
         <div class="row"><label>Note names</label>
-          <select class="fld" id="fNaming" title="Which language the bottom row is written in — or leave that row out altogether">
+          <select class="fld" id="fNaming" title="Which language the note names are in — under the tab in Staff + TAB + names, and in the status bar. Or leave them out altogether.">
             <option value="nl">Dutch — Fis, Cis, Bes</option>
             <option value="en">English — F#, C#, Bb</option>
             <option value="off">no names — leave the row out</option>
@@ -688,8 +687,7 @@
       <div class="card card--practice">
         <h3>Score</h3>
         <div class="row"><label>Show as</label>
-          <select class="fld" id="fNotation" title="Three rows, standard notation on a bass or a treble clef, a staff over a tab staff, just the chords, or the chords over the words. It does not touch the fingering. Tab and Staff + TAB can be edited in too (Song → View); the others are for Practice.">
-            <option value="tab">Tab — three rows</option>
+          <select class="fld" id="fNotation" title="A staff over a tab staff, with or without the note names, standard notation on a bass or a treble clef, just the chords, or the chords over the words. It does not touch the fingering. The two Staff + TAB views can be edited in too (Song → View); the others are for Practice.">
             <option value="standard">Standard — bass clef</option>
             <option value="treble">Standard — treble clef</option>
             <option value="stafftab">Staff + TAB</option>
@@ -714,7 +712,7 @@
           </div>
         </div>
         <div class="row"><label>Key</label>
-          <select class="fld" id="fKey" title="Key of the piece. Sets the key signature and how notes are spelled on the staff. Saved with the song; the three rows are unaffected."></select>
+          <select class="fld" id="fKey" title="Key of the piece. Sets the key signature and how notes are spelled on the staff. Saved with the song; the tab is unaffected."></select>
         </div>
         <div class="muted" style="margin-top:7px">The key is saved with the song. Standard, Staff + TAB and Chords are read-only — switch to Edit to change the fingering. Chords shows just the changes, packed wide, to improvise over; Chords + lyrics puts each chord over the word it lands on.</div>
       </div>
@@ -2965,7 +2963,7 @@ function drawVexSystem(secIdx, sec, sys, barNo, opts){
     const p = d.at[it.i];
     if (!p) continue;
     over += `<rect class="hit" x="${p.x1}" y="${hitY}" width="${p.x2 - p.x1}" height="${hitH}" data-sec="${secIdx}" data-i="${it.i}"/>`;
-    // As in the three rows, a line of the tab staff moves the note onto that
+    // A line of the tab staff moves the note onto that
     // string (⌥ adds or drops it as a second voice). Practice turns these off.
     const gap = d.tabY.length > 1 ? Math.abs(d.tabY[0] - d.tabY[1]) : 13;
     d.tabY.forEach((y, st) => {
@@ -3502,7 +3500,7 @@ function scoreHtml(){
         ? drawVexSystem(si, sec, sys, barNo, { showLyrics, showChords, showEnds, showExpr, names: vexNames })
         : stdView
         ? drawStaffSystem(si, sec, sys, barNo, { showLyrics, showChords, showTups, showEnds, showExpr })
-        : drawSystem(si, sec, sys, showLyrics, showChords, barNo, showTups, showEnds, showExpr);
+        : drawSystem(si, sec, sys, showLyrics, showChords, barNo, showTups, showEnds, showExpr);   // the three rows: landing-page demos only
       html += `<div class="system${brk}">${svg}</div>`;
       barNo += sys.measures.length;
     });
@@ -3740,13 +3738,15 @@ let readCols = 1, readColsFit = false;   // full screen in one column or two
 let entryMode = "frets";   // Edit: digits are frets, or ("names") letters are note names
 let practice = false;      // the music is fixed; only moving about and playing
 let panel = false;         // narrow screens: show the setup column instead of the sheet
-let notation = "stafftab"; // "tab" | "standard" | "treble" | "stafftab" | "stafftabn" | "chords" | "lyrics"
-// Tab and Staff + TAB can be edited in; the rest are Practice-only views. The
+let notation = "stafftab"; // "stafftab" | "stafftabn" | "standard" | "treble" | "chords" | "lyrics"
+// The two Staff + TAB views can be edited in; the rest are Practice-only. The
 // one edited in is kept with the preferences, and leaving Practice returns to it.
-const EDIT_VIEWS = ["tab", "stafftab", "stafftabn"];   // stafftabn: Staff + TAB with the names under it
-let editView = "stafftab";   // the default; Tab is a choice in Song → View
+// The three rows ("tab") are no longer offered; only the landing-page demo
+// script still sets notation to it, to draw the page's examples.
+const EDIT_VIEWS = ["stafftab", "stafftabn"];   // stafftabn: with the note names under the tab
+let editView = "stafftab";
 function setNotation(v){
-  notation = ["standard", "treble", "stafftab", "stafftabn", "chords", "lyrics"].includes(v) ? v : "tab";
+  notation = ["standard", "treble", "stafftab", "stafftabn", "chords", "lyrics"].includes(v) ? v : editView;
   if (!practice && !EDIT_VIEWS.includes(notation)) notation = editView;
   if (!practice && editView !== notation){ editView = notation; savePrefs(); }
   render();
@@ -3765,7 +3765,8 @@ function loadPrefs(){
     readCols = p.cols === 2 ? 2 : 1;
     practiceZoom = Math.max(PZ_MIN, Math.min(PZ_MAX, +p.zoom || 1));
     entryMode = p.entry === "names" ? "names" : "frets";
-    editView = EDIT_VIEWS.includes(p.view) ? p.view : "stafftab";
+    // Whoever edited in the three rows had the names in front of them: keep those.
+    editView = EDIT_VIEWS.includes(p.view) ? p.view : p.view === "tab" ? "stafftabn" : "stafftab";
     notation = editView;
   } catch(e){}
 }

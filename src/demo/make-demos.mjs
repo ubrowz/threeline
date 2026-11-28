@@ -236,7 +236,7 @@ for (let i = 0; ; i++) {
 }
 
 const out = await evaluate(`(() => {
-  setNotation("tab");      // the page shows the three rows; the editor now opens on Staff + TAB
+  notation = "tab";        // the page shows the three rows, which the editor no longer offers
   ${PLAYER_BAR}
   cursor = {sec:0, i:-1}; selAnchor = null;
   render();
@@ -292,7 +292,7 @@ const out = await evaluate(`(() => {
   bourree();
   setPractice(true); setNotation("standard");
   const bourreeStd = systems();
-  setPractice(false); setNotation("tab");
+  setPractice(false); notation = "tab";
 
   const bourreePlan = {
     events: bp.events.map(e => ({
