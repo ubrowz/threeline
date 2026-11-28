@@ -236,6 +236,7 @@ for (let i = 0; ; i++) {
 }
 
 const out = await evaluate(`(() => {
+  setNotation("tab");      // the page shows the three rows; the editor now opens on Staff + TAB
   ${PLAYER_BAR}
   cursor = {sec:0, i:-1}; selAnchor = null;
   render();

@@ -21,7 +21,8 @@ and nothing to install. Open it in a browser and it runs.
 The one outside piece is [VexFlow](https://github.com/0xfe/vexflow) 4.2.2 (MIT;
 its Bravura glyphs are under the SIL Open Font License), embedded unmodified in
 its own `<script>` with both licences above it. It draws only the Staff + TAB
-view in Practice (`drawVexSystem`); everything else is Threeline's own SVG. It is
+view (`drawVexSystem`), which can be edited in as well as practised from;
+everything else is Threeline's own SVG. It is
 the `vexflow-bravura.js` build from npm, about 560 KB of the editor's size.
 
 `index.html` is generated. It embeds its images and notation so that it is a

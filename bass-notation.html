@@ -506,7 +506,13 @@
           <span class="muted">bpm</span>
         </div>
         <div class="row row--editkey"><label>Key</label>
-          <select class="fld" id="fKeyEdit" title="Key of the piece. Sets the key signature and how notes are spelled in the standard view, in Practice. Saved with the song; the tab view is unaffected."></select>
+          <select class="fld" id="fKeyEdit" title="Key of the piece. Sets the key signature and how notes are spelled on the staff, in Staff + TAB and the standard views. Saved with the song; the three rows are unaffected."></select>
+        </div>
+        <div class="row row--editkey"><label>View</label>
+          <select class="fld" id="fEditView" title="What to edit in: the three rows, or a bass-clef staff over a tab staff. Either way the same notes are saved — click a line of the tab staff to move a note onto that string.">
+            <option value="stafftab">Staff + TAB</option>
+            <option value="tab">Tab — three rows</option>
+          </select>
         </div>
         <div class="row"><label>Show tempo</label>
           <input type="checkbox" id="fShowTempo" title="Write the tempo on the sheet as well, next to a quarter note" style="flex:0 0 auto;margin:0 6px 0 0">
@@ -681,7 +687,7 @@
       <div class="card card--practice">
         <h3>Score</h3>
         <div class="row"><label>Show as</label>
-          <select class="fld" id="fNotation" title="Three rows, standard notation on a bass or a treble clef, a staff over a tab staff, just the chords, or the chords over the words. Practice only, and not saved — it does not touch the fingering.">
+          <select class="fld" id="fNotation" title="Three rows, standard notation on a bass or a treble clef, a staff over a tab staff, just the chords, or the chords over the words. It does not touch the fingering. Tab and Staff + TAB can be edited in too (Song → View); the others are for Practice.">
             <option value="tab">Tab — three rows</option>
             <option value="standard">Standard — bass clef</option>
             <option value="treble">Standard — treble clef</option>
@@ -706,7 +712,7 @@
           </div>
         </div>
         <div class="row"><label>Key</label>
-          <select class="fld" id="fKey" title="Key of the piece. Sets the key signature and how notes are spelled in the standard view. Saved with the song; the tab view is unaffected."></select>
+          <select class="fld" id="fKey" title="Key of the piece. Sets the key signature and how notes are spelled on the staff. Saved with the song; the three rows are unaffected."></select>
         </div>
         <div class="muted" style="margin-top:7px">The key is saved with the song. Standard, Staff + TAB and Chords are read-only — switch to Edit to change the fingering. Chords shows just the changes, packed wide, to improvise over; Chords + lyrics puts each chord over the word it lands on.</div>
       </div>
@@ -2913,7 +2919,16 @@ function vxKey(midi, tab){
 function drawVexSystem(secIdx, sec, sys, barNo, opts){
   const W = CONTENT_W + 4;
   const notes = sec.notes;
-  const key = JSON.stringify([notes, sys.measures.map(m => [m.x, m.w, m.showSig, m.sig, m.items.map(it => it.i)]),
+  // A line is cached on what it reads: its own notes, one either side (ties),
+  // a tie chain running back into it, and the slurs that cross it. Keying on the
+  // whole section re-engraved every line of it on each keystroke while editing.
+  const items = sys.measures.flatMap(m => m.items);
+  const firstI = items.length ? items[0].i : (sys.measures[0] ? sys.measures[0].first : 0);
+  const lastI  = items.length ? items[items.length - 1].i : firstI - 1;
+  let lo = Math.max(0, firstI - 1);
+  while (lo > 0 && isTiedInto(notes, lo)) lo--;
+  const slurs = slurPairs(notes).filter(p => p.to >= firstI && p.from <= lastI).map(p => [p.from, p.to]);
+  const key = JSON.stringify([lo, notes.slice(lo, lastI + 2), slurs, sys.measures.map(m => [m.x, m.w, m.showSig, m.sig, m.items.map(it => it.i)]),
                               barNo, song.key || "C", tuning(), W, opts, secIdx === 0]);
   let d = vxCache.get(key);
   if (!d){
@@ -2945,7 +2960,15 @@ function drawVexSystem(secIdx, sec, sys, barNo, opts){
   flush();
   for (const m of sys.measures) for (const it of m.items){
     const p = d.at[it.i];
-    if (p) over += `<rect class="hit" x="${p.x1}" y="${hitY}" width="${p.x2 - p.x1}" height="${hitH}" data-sec="${secIdx}" data-i="${it.i}"/>`;
+    if (!p) continue;
+    over += `<rect class="hit" x="${p.x1}" y="${hitY}" width="${p.x2 - p.x1}" height="${hitH}" data-sec="${secIdx}" data-i="${it.i}"/>`;
+    // As in the three rows, a line of the tab staff moves the note onto that
+    // string (⌥ adds or drops it as a second voice). Practice turns these off.
+    const gap = d.tabY.length > 1 ? Math.abs(d.tabY[0] - d.tabY[1]) : 13;
+    d.tabY.forEach((y, st) => {
+      over += `<rect class="hitstr" x="${p.x1}" y="${y - gap / 2}" width="${p.x2 - p.x1}" height="${gap}" `
+            + `fill="transparent" style="cursor:pointer" data-sec="${secIdx}" data-i="${it.i}" data-str="${st}"/>`;
+    });
   }
   if (secIdx === cursor.sec && cursor.i === notes.length && endsSection(notes, sys)){
     const cx = d.endX + 6;
@@ -3238,7 +3261,9 @@ function vexEngrave(sec, sys, barNo, opts, W){
     .map(a => `${a.name}="${esc(a.value)}"`).join(" ");
   const inner = `<g ${keep}>${svg.innerHTML}</g>`;
   host.innerHTML = "";
-  return { inner, y0, h: yEnd - y0, at, endX,
+  // the tab staff's lines, string 0 (the lowest) at the bottom
+  const tabY = Array.from({ length: nStr }, (_, st) => staves[0].tabS.getYForLine(nStr - 1 - st));
+  return { inner, y0, h: yEnd - y0, at, endX, tabY,
            staffTop: top, staffBot: tabBot,
            hitTop: top - 16, hitBot: tabBot + 10 };
 }
@@ -3404,7 +3429,7 @@ function scoreHtml(){
 
   const chordView = practice && notation === "chords";
   const stdView   = practice && (notation === "standard" || notation === "treble");
-  const vexView   = practice && notation === "stafftab";
+  const vexView   = notation === "stafftab";            // edited in as well as read
   staffClef = notation === "treble" ? "treble" : "bass";
   const lyricView = practice && notation === "lyrics";
 
@@ -3697,8 +3722,17 @@ let readCols = 1, readColsFit = false;   // full screen in one column or two
 let entryMode = "frets";   // Edit: digits are frets, or ("names") letters are note names
 let practice = false;      // the music is fixed; only moving about and playing
 let panel = false;         // narrow screens: show the setup column instead of the sheet
-let notation = "tab";      // "tab" | "standard" | "treble" | "stafftab" | "chords" | "lyrics" — a Practice-only view, session only
-function setNotation(v){ notation = ["standard", "treble", "stafftab", "chords", "lyrics"].includes(v) ? v : "tab"; render(); }
+let notation = "stafftab"; // "tab" | "standard" | "treble" | "stafftab" | "chords" | "lyrics"
+// Tab and Staff + TAB can be edited in; the rest are Practice-only views. The
+// one edited in is kept with the preferences, and leaving Practice returns to it.
+const EDIT_VIEWS = ["tab", "stafftab"];
+let editView = "stafftab";   // the default; Tab is a choice in Song → View
+function setNotation(v){
+  notation = ["standard", "treble", "stafftab", "chords", "lyrics"].includes(v) ? v : "tab";
+  if (!practice && !EDIT_VIEWS.includes(notation)) notation = editView;
+  if (!practice && editView !== notation){ editView = notation; savePrefs(); }
+  render();
+}
 const PREF_KEY = "bass-notation-prefs";
 
 function loadPrefs(){
@@ -3713,11 +3747,13 @@ function loadPrefs(){
     readCols = p.cols === 2 ? 2 : 1;
     practiceZoom = Math.max(PZ_MIN, Math.min(PZ_MAX, +p.zoom || 1));
     entryMode = p.entry === "names" ? "names" : "frets";
+    editView = EDIT_VIEWS.includes(p.view) ? p.view : "stafftab";
+    notation = editView;
   } catch(e){}
 }
 function savePrefs(){
   try { localStorage.setItem(PREF_KEY, JSON.stringify(
-    { loop:loopOn, rate:playRate, metro:metroOn, countIn:countInOn, sound:bassSound, drums:drumFeel, cols:readCols, entry:entryMode, zoom:practiceZoom })); } catch(e){}
+    { loop:loopOn, rate:playRate, metro:metroOn, countIn:countInOn, sound:bassSound, drums:drumFeel, cols:readCols, entry:entryMode, zoom:practiceZoom, view:editView })); } catch(e){}
 }
 
 function ac(){
@@ -5887,7 +5923,8 @@ function musicLocked(){ return practice || reading; }
 // out — you put the cursor on a line and the note moves to it.
 function setPractice(on){
   practice = !!on;
-  if (!practice) notation = "tab";   // Standard notation is a Practice-only view
+  if (!practice && !EDIT_VIEWS.includes(notation)) notation = editView;   // the rest are Practice-only views
+  if (!practice && editView !== notation){ editView = notation; savePrefs(); }
   document.body.classList.toggle("practice", practice);
   render();
   updateTransport();
@@ -6053,6 +6090,8 @@ function updateTransport(){
   }
   const nf = $("#fNotation");   // reflects the forced reset to Tab on leaving Practice
   if (nf) nf.value = notation;
+  const ev = $("#fEditView");
+  if (ev) ev.value = editView;
 }
 
 
@@ -7758,6 +7797,7 @@ $("#fNaming").addEventListener("change", e => {
 for (const id of ["#fKey", "#fKeyEdit"])
   $(id).addEventListener("change", e => { pushUndo(); song.key = e.target.value; syncFields(); render(); });
 $("#fNotation").addEventListener("change", e => setNotation(e.target.value));
+$("#fEditView").addEventListener("change", e => { setNotation(e.target.value); e.target.blur(); });
 $("#fTuning").addEventListener("change", e => {
   const pick = TUNINGS.find(t => t.id === e.target.value);
   if (!pick) return;
