@@ -769,7 +769,8 @@
           <div><kbd>f</kbd></div><div>full screen, for reading off a stand</div>
           <div><kbd>c</kbd></div><div>in full screen: one column or two</div>
           <div><kbd>s</kbd></div><div>in full screen: scroll the page at the tempo</div>
-          <div><kbd>a</kbd></div><div>in full screen: keep the screen on, or let it sleep</div>
+          <div><kbd>a</kbd></div><div>in full screen: Stay on — keep the screen on, or let it sleep</div>
+          <div><kbd>n</kbd></div><div>in full screen: the next song in the playlist</div>
           <div><kbd>l</kbd></div><div>in Practice and full screen: the playlist — ↑ ↓ to choose, ↵ to open</div>
           <div><kbd>↓</kbd><kbd>↑</kbd></div><div>in full screen: half a page on or back — a page-turn pedal</div>
           <div><kbd>pgdn</kbd> <kbd>pgup</kbd></div><div>in full screen and Practice: half a page down / up — also <kbd>↓</kbd> <kbd>↑</kbd>. A Bluetooth page-turn pedal works if set to send these keys (not ← →, which move between notes)</div>
@@ -828,9 +829,10 @@
     <button class="btn" id="rCols" title="Two columns, so the whole piece fits on the screen, shrunk as far as it takes (c)">2 columns</button>
     <span class="muted" id="rColsNote" hidden>too long — one column</span>
     <span style="width:4px"></span>
-    <button class="btn" id="rAwake">Screen on</button>
+    <button class="btn" id="rAwake">Stay on</button>
     <span style="width:4px"></span>
-    <button class="btn" id="rList" title="The playlist: pick the next song (l)">Playlist</button>
+    <button class="btn" id="rList" title="The playlist: pick a song (l)">Playlist</button>
+    <button class="btn" id="rNext">Next ▸</button>
     <span style="width:4px"></span>
     <button class="btn" id="rExit" title="Back to editing (Esc, or f)">Done</button>
   </div>
@@ -6029,6 +6031,7 @@ function enterReading(){
   const el = document.documentElement;
   if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
   holdAwake();
+  plNextLabel();
 }
 
 // Keep the screen on while full screen is up, so it doesn't dim or lock in the
@@ -7444,6 +7447,7 @@ document.addEventListener("keydown", e => {
     if (k === "c" || k === "C"){ e.preventDefault(); toggleReadCols(); return; }
     if (k === "a" || k === "A"){ e.preventDefault(); toggleKeepAwake(); return; }
     if (k === "l" || k === "L"){ e.preventDefault(); plShow(); return; }
+    if (k === "n" || k === "N"){ e.preventDefault(); plNext(); return; }
     if (k === "s" || k === "S"){ e.preventDefault(); toggleAutoScroll(); return; }
     if (k === "y" || k === "Y"){ e.preventDefault(); addSticky(); return; }
     if (k === "k" || k === "K"){ e.preventDefault(); markSelection(markerColor); return; }
@@ -8346,7 +8350,7 @@ async function plLoad(){
     if (p && Array.isArray(p.items)) playlist = p;
   } catch(e){}
 }
-function plChanged(){ plStore(); if (plOpenDlg()) plRender(); }
+function plChanged(){ plStore(); if (plOpenDlg()) plRender(); plNextLabel(); }
 
 // a song file, or an error saying why not
 function plParse(text){
@@ -8393,6 +8397,28 @@ function plShow(){
   if (cur) cur.scrollIntoView({ block: "nearest" });
 }
 function plClose(){ $("#plDlg").hidden = true; }
+
+// The song after the open one, skipping titles with no file linked yet; null
+// at the end of the set, or when the open song did not come from the list.
+function plNextItem(){
+  const k = playlist.items.findIndex(it => it.id === plCurrent);
+  if (k < 0) return null;
+  return playlist.items.slice(k + 1).find(it => it.text) || null;
+}
+// Next: straight on to the next song of the set. With no song from the list
+// open yet — or after the last one — it shows the list to choose from.
+function plNext(){
+  const it = plNextItem();
+  it ? plOpen(it.id) : plShow();
+}
+function plNextLabel(){
+  const b = $("#rNext");
+  if (!b) return;
+  const it = plNextItem();
+  b.title = it ? `Next in the playlist: ${it.title || "Untitled"} (n)`
+          : plCurrent && playlist.items.some(x => x.id === plCurrent) ? "That was the last song — shows the playlist (n)"
+          : "Shows the playlist, to choose a song to start from (n)";
+}
 function plToggle(){ plOpenDlg() ? plClose() : plShow(); }
 
 function plOpen(id){
@@ -8414,6 +8440,7 @@ function plOpen(id){
   if (reading) fitReading();
   $("#scrollarea").scrollTop = 0;
   plClose();
+  plNextLabel();
 }
 
 // After a save: the copy in the list follows the song.
@@ -8531,6 +8558,7 @@ $("#plClose").addEventListener("click", plClose);
 $("#plDlg").addEventListener("mousedown", e => { if (e.target === e.currentTarget) plClose(); });
 $("#btnList").addEventListener("click", plToggle);
 $("#rList").addEventListener("click", plToggle);
+$("#rNext").addEventListener("click", plNext);
 
 // While the list is up it has the keys: ↑ ↓ (a pedal too) move along it,
 // Enter opens, Esc closes — and none of them reach the music behind it.
