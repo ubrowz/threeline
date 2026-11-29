@@ -307,6 +307,8 @@
     background:var(--panel); border:1px solid var(--line);
     border-radius:12px; padding:9px 11px;
     box-shadow:0 10px 32px rgba(0,0,0,.18);
+    /* a tablet held upright has less room than the buttons: two rows then */
+    width:max-content; max-width:calc(100vw - 20px); flex-wrap:wrap; justify-content:center;
   }
   body.reading .readbar{ display:flex }
   body.reading.cols2 #rScroll{ display:none }   /* the columns do not run top to bottom */
@@ -327,6 +329,37 @@
   .popmenu button:hover:not(:disabled){ background:var(--accent-soft) }
   .popmenu button:disabled{ opacity:.4; cursor:default }
   @media print{ .popmenu{ display:none !important } }
+
+  /* the playlist: the songs for a gig, in order — see plRender() */
+  .pldlg{ position:fixed; inset:0; z-index:400; background:rgba(20,22,26,.35);
+          display:flex; align-items:flex-start; justify-content:center; padding:56px 14px }
+  .pldlg[hidden]{ display:none }
+  .plbox{ background:var(--panel); border-radius:12px; width:min(620px, 100%);
+          max-height:calc(100vh - 100px); display:flex; flex-direction:column;
+          box-shadow:0 18px 50px rgba(0,0,0,.28) }
+  .plhead{ display:flex; gap:8px; align-items:center; padding:12px 14px; border-bottom:1px solid var(--line) }
+  .plhead .fld{ flex:1; font-weight:600 }
+  .pllist{ overflow:auto; padding:6px }
+  .plempty{ padding:18px 12px; color:var(--ink-2) }
+  .plrow{ display:flex; align-items:center; gap:6px; padding:2px 6px; border-radius:8px }
+  .plrow.cur{ background:var(--accent-soft) }
+  .plrow.focus{ outline:2px solid var(--accent); outline-offset:-2px }
+  .plnum{ width:24px; text-align:right; color:var(--ink-2); font-variant-numeric:tabular-nums }
+  .plgo{ flex:1; min-width:0; text-align:left; border:0; background:none; padding:9px 6px;
+         border-radius:6px; cursor:pointer; font-weight:600 }
+  .plgo:hover:not(:disabled){ background:var(--panel-2) }
+  .plgo:disabled{ cursor:default; color:var(--ink-2); font-weight:400 }
+  .plgo small{ display:block; font-weight:400; color:var(--ink-2); font-size:12px;
+               overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .pledit{ display:flex; gap:4px; align-items:center }
+  .pledit .btn{ padding:3px 9px; font-size:12px }
+  .plfoot{ display:flex; flex-wrap:wrap; gap:6px; padding:10px 14px; border-top:1px solid var(--line) }
+  /* on stage: only the list, big enough to hit — nothing that edits it */
+  body.reading .pledit, body.reading .plfoot{ display:none }
+  body.reading .plgo{ font-size:20px; padding:13px 8px }
+  body.reading .plnum{ font-size:18px; width:30px }
+  body.reading #plName{ border-color:transparent; background:none; pointer-events:none; font-size:18px }
+  @media print{ .pldlg{ display:none !important } }
 
   /* touch note-entry keypad — see the #editpad markup */
   .editpad{ display:none }
@@ -394,7 +427,7 @@
        flow it takes its own row and nothing can cover it. */
     body.reading .readbar{
       position:static; transform:none; max-width:none; width:100%;
-      flex:0 0 auto; flex-wrap:nowrap; justify-content:center; gap:6px;
+      flex:0 0 auto; flex-wrap:wrap; justify-content:center; gap:6px;
       border-radius:0; border-width:1px 0 0; box-shadow:none;
       padding:8px 10px;
     }
@@ -453,6 +486,7 @@
     <span class="sep"></span>
     <button class="btn" id="btnPractice" title="Lock the music so it cannot be changed by accident while you play along. Moving about, choosing what to loop and playing all still work. (⇧P)">Practice</button>
     <button class="btn" id="btnFull" title="Hide the editor and show only the music, large enough to read from a stand (f)">Full screen</button>
+    <button class="btn" id="btnList" title="The songs for a gig, in order: pick the next one (l in Practice and full screen)">Playlist</button>
     <button class="btn" id="btnPlay" title="Play from the selected note, or play the selection (⌘↵)">Play</button>
     <button class="btn" id="btnLoop" title="Repeat what you are playing until you stop (⌘L)">Loop</button>
     <select class="btn" id="fRateHidden" hidden>
@@ -735,6 +769,9 @@
           <div><kbd>f</kbd></div><div>full screen, for reading off a stand</div>
           <div><kbd>c</kbd></div><div>in full screen: one column or two</div>
           <div><kbd>s</kbd></div><div>in full screen: scroll the page at the tempo</div>
+          <div><kbd>a</kbd></div><div>in full screen: keep the screen on, or let it sleep</div>
+          <div><kbd>l</kbd></div><div>in Practice and full screen: the playlist — ↑ ↓ to choose, ↵ to open</div>
+          <div><kbd>↓</kbd><kbd>↑</kbd></div><div>in full screen: half a page on or back — a page-turn pedal</div>
           <div><kbd>pgdn</kbd> <kbd>pgup</kbd></div><div>in full screen and Practice: half a page down / up — also <kbd>↓</kbd> <kbd>↑</kbd>. A Bluetooth page-turn pedal works if set to send these keys (not ← →, which move between notes)</div>
           <div><kbd>⇧P</kbd></div><div>practice mode — lock the music</div>
           <div><kbd>+</kbd><kbd>−</kbd></div><div>in practice: zoom, 5% at a time</div>
@@ -791,6 +828,10 @@
     <button class="btn" id="rCols" title="Two columns, so the whole piece fits on the screen, shrunk as far as it takes (c)">2 columns</button>
     <span class="muted" id="rColsNote" hidden>too long — one column</span>
     <span style="width:4px"></span>
+    <button class="btn" id="rAwake">Screen on</button>
+    <span style="width:4px"></span>
+    <button class="btn" id="rList" title="The playlist: pick the next song (l)">Playlist</button>
+    <span style="width:4px"></span>
     <button class="btn" id="rExit" title="Back to editing (Esc, or f)">Done</button>
   </div>
 
@@ -806,6 +847,26 @@
   <div class="popmenu" id="exportMenu" hidden>
     <button type="button" data-export="midi">MIDI file — pitch &amp; rhythm</button>
     <button type="button" data-export="ireal">iReal Pro chart — the chords</button>
+  </div>
+
+  <div class="pldlg" id="plDlg" hidden>
+    <div class="plbox" role="dialog" aria-label="Playlist">
+      <div class="plhead">
+        <input class="fld" id="plName" placeholder="Name this playlist — the gig, the band…" title="The playlist's name">
+        <button class="btn" id="plClose" title="Close (Esc)">Close</button>
+      </div>
+      <div class="pllist" id="plList"></div>
+      <div class="plfoot">
+        <button class="btn" data-plf="add" title="Pick one or more .json songs; each becomes a title in the list, with a copy of the song">Add songs…</button>
+        <button class="btn" data-plf="title" title="Write the set list first: a title now, its .json linked after">+ Title</button>
+        <button class="btn" data-plf="this" title="Put the song that is open now at the end of the list">Add the open song</button>
+        <span style="flex:1"></span>
+        <button class="btn" data-plf="open" title="Open a playlist saved with Save list…">Open list…</button>
+        <button class="btn" data-plf="save" title="Save the list, songs and all, as one file — a backup, or to take it to another computer">Save list…</button>
+        <button class="btn" data-plf="clear" title="Start an empty playlist">New list</button>
+      </div>
+    </div>
+    <input type="file" id="plFiles" accept=".json,application/json" hidden>
   </div>
 
   <div class="editpad" id="editpad" aria-label="Note entry keypad">
@@ -3770,7 +3831,9 @@ let bassSound = "plain";
 let drumFeel = "off";
 let reading = false, readZoom = 1;
 let practiceZoom = 1, fitZoom = 1;      // Practice's own zoom, and the phone's fit
-let readCols = 1, readColsFit = false;   // full screen in one column or two
+let readCols = 1, readColsFit = false;   // full screen in one column or two; always opens in one
+const READ_ZOOM_START = 1.25;            // full screen's zoom when it opens
+let keepAwake = true, wakeLock = null;   // full screen keeps the screen on (a gig, a long song)
 let entryMode = "frets";   // Edit: digits are frets, or ("names") letters are note names
 let practice = false;      // the music is fixed; only moving about and playing
 let panel = false;         // narrow screens: show the setup column instead of the sheet
@@ -3798,7 +3861,7 @@ function loadPrefs(){
     drumFeel = DRUM_FEELS[p.drums] !== undefined ? p.drums : "off";
     countInOn = !!p.countIn;
     playRate = Math.max(0.25, Math.min(1, +p.rate || 1));
-    readCols = p.cols === 2 ? 2 : 1;
+    keepAwake = p.awake !== false;
     practiceZoom = Math.max(PZ_MIN, Math.min(PZ_MAX, +p.zoom || 1));
     entryMode = p.entry === "names" ? "names" : "frets";
     // Whoever edited in the three rows had the names in front of them: keep those.
@@ -3808,7 +3871,7 @@ function loadPrefs(){
 }
 function savePrefs(){
   try { localStorage.setItem(PREF_KEY, JSON.stringify(
-    { loop:loopOn, rate:playRate, metro:metroOn, countIn:countInOn, sound:bassSound, drums:drumFeel, cols:readCols, entry:entryMode, zoom:practiceZoom, view:editView })); } catch(e){}
+    { loop:loopOn, rate:playRate, metro:metroOn, countIn:countInOn, sound:bassSound, drums:drumFeel, awake:keepAwake, entry:entryMode, zoom:practiceZoom, view:editView })); } catch(e){}
 }
 
 function ac(){
@@ -5873,8 +5936,10 @@ function fitReading(){
   // on it — which is exactly what we are about to change. Nothing else is on
   // screen in reading mode, so the window is the room available. The page's own
   // width comes from its style, since zoom is baked into anything measured.
+  // 125% to start, comfortable to read from a stand without the lines getting
+  // so long that a page turn shows little; less if the window is narrower.
   const natural = parseFloat(getComputedStyle(page).width);
-  setReadZoom(natural ? (innerWidth - 44) / natural : 1.4);
+  setReadZoom(Math.min(READ_ZOOM_START, natural ? (innerWidth - 44) / natural : READ_ZOOM_START));
   updateColsNote();
 }
 
@@ -5920,8 +5985,7 @@ function updateColsNote(){
 }
 
 function toggleReadCols(){
-  readCols = readCols === 2 ? 1 : 2;
-  savePrefs();
+  readCols = readCols === 2 ? 1 : 2;     // for this time in full screen only
   fitReading();
   $("#scrollarea").scrollTop = 0;
 }
@@ -5958,16 +6022,53 @@ function setPracticeZoom(z){
 function enterReading(){
   if (reading) return;
   reading = true;
+  readCols = 1;
   document.body.classList.add("reading");
   fitReading();
   updateTransport();
   const el = document.documentElement;
   if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  holdAwake();
 }
+
+// Keep the screen on while full screen is up, so it doesn't dim or lock in the
+// middle of a song with nobody touching the keyboard. The browser drops the
+// lock whenever the tab is hidden, so it is taken again on coming back.
+// Browsers without it (older Safari) just show the button greyed out.
+async function holdAwake(){
+  updateAwakeBtn();
+  if (!reading || !keepAwake || wakeLock || !("wakeLock" in navigator) || document.hidden) return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    wakeLock.addEventListener("release", () => { wakeLock = null; updateAwakeBtn(); });
+  } catch(e){ wakeLock = null; }
+  updateAwakeBtn();
+}
+function letSleep(){
+  if (wakeLock){ wakeLock.release().catch(() => {}); wakeLock = null; }
+  updateAwakeBtn();
+}
+function toggleKeepAwake(){
+  keepAwake = !keepAwake;
+  savePrefs();
+  keepAwake ? holdAwake() : letSleep();
+}
+function updateAwakeBtn(){
+  const b = $("#rAwake");
+  if (!b) return;
+  const can = "wakeLock" in navigator;
+  b.disabled = !can;
+  b.classList.toggle("on", can && keepAwake);
+  b.title = !can ? "This browser can't keep the screen on — set the screen-off time in the system settings"
+          : keepAwake ? "The screen stays on while in full screen. Click to let it sleep as usual (a)"
+          : "The screen may dim or lock as usual. Click to keep it on while in full screen (a)";
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) holdAwake(); });
 
 function leaveReading(){
   if (!reading) return;
   stopAutoScroll();
+  letSleep();
   reading = false;
   document.body.classList.remove("reading", "cols2");
   if (document.fullscreenElement && document.exitFullscreen)
@@ -7341,6 +7442,8 @@ document.addEventListener("keydown", e => {
     if (k === "+" || k === "="){ e.preventDefault(); setReadZoom(readZoom + 0.1); return; }
     if (k === "-" || k === "_"){ e.preventDefault(); setReadZoom(readZoom - 0.1); return; }
     if (k === "c" || k === "C"){ e.preventDefault(); toggleReadCols(); return; }
+    if (k === "a" || k === "A"){ e.preventDefault(); toggleKeepAwake(); return; }
+    if (k === "l" || k === "L"){ e.preventDefault(); plShow(); return; }
     if (k === "s" || k === "S"){ e.preventDefault(); toggleAutoScroll(); return; }
     if (k === "y" || k === "Y"){ e.preventDefault(); addSticky(); return; }
     if (k === "k" || k === "K"){ e.preventDefault(); markSelection(markerColor); return; }
@@ -7381,6 +7484,7 @@ document.addEventListener("keydown", e => {
     if (k === "y" || k === "Y"){ e.preventDefault(); addSticky(); return; }
     if (k === "k" || k === "K"){ e.preventDefault(); markSelection(markerColor); return; }
     if (k === "f" || k === "F"){ e.preventDefault(); toggleReading(); return; }
+    if (k === "l" || k === "L"){ e.preventDefault(); plShow(); return; }
     if (k === "+" || k === "="){ e.preventDefault(); setPracticeZoom(practiceZoom + 0.05); return; }
     if (k === "-" || k === "_"){ e.preventDefault(); setPracticeZoom(practiceZoom - 0.05); return; }
     if (k === "ArrowLeft" || k === "ArrowRight"){
@@ -8087,6 +8191,7 @@ async function writeSong(handle){
   markClean(text);
   rememberHandle(handle);
   updateFileState(true);
+  plSaved(text, handle.name);
   return true;
 }
 
@@ -8103,6 +8208,7 @@ function downloadSong(){        // the fallback: always a new file
   markClean(text);
   fileName = a.download;
   updateFileState(true);
+  plSaved(text, a.download);
 }
 
 // Save writes over the file you chose. Save as always asks.
@@ -8163,6 +8269,7 @@ async function openFile(){
 
 function loadSong(obj){
   if (!obj || !Array.isArray(obj.sections)) throw new Error("Not a transcription file");
+  plCurrent = null;                      // the playlist sets it again when it is the one opening
   song = {
     version: 1,
     title: obj.title || "Untitled",
@@ -8196,6 +8303,261 @@ function loadSong(obj){
   syncFields();
   render();
 }
+
+/* ============================================================
+   Playlist — the songs for a gig, in order
+   ============================================================ */
+// Each title keeps its own copy of the song, taken from the .json when it was
+// linked. A page cannot quietly reopen a file from disk later, and a browser
+// asking for permission in the middle of a set is no good, so the copy is what
+// opens — in every browser, offline, at once. Saving a song that came from the
+// list (or whose file name is in it) refreshes that copy; a file changed
+// outside Threeline needs Relink. The list lives in IndexedDB beside the file
+// handle, and can be saved as one file, songs and all.
+const PL_KEY = "playlist";
+let playlist = { name: "", items: [] };   // items: { id, title, file, text } — text null until linked
+let plCurrent = null;                     // the entry the open song came from
+let plFocus = -1;                         // the row the arrow keys are on
+let plPicking = { mode: "add", id: null };
+
+const plId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const plItem = id => playlist.items.find(it => it.id === id);
+const plOpenDlg = () => !$("#plDlg").hidden;
+
+async function plStore(){
+  try {
+    const db = await idb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(playlist, PL_KEY);
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    });
+    db.close();
+  } catch(e){ /* private mode, or storage off: the list lasts this session */ }
+}
+async function plLoad(){
+  try {
+    const db = await idb();
+    const p = await new Promise((res, rej) => {
+      const q = db.transaction(IDB_STORE, "readonly").objectStore(IDB_STORE).get(PL_KEY);
+      q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error);
+    });
+    db.close();
+    if (p && Array.isArray(p.items)) playlist = p;
+  } catch(e){}
+}
+function plChanged(){ plStore(); if (plOpenDlg()) plRender(); }
+
+// a song file, or an error saying why not
+function plParse(text){
+  const o = JSON.parse(text);
+  if (!o || !Array.isArray(o.sections)) throw new Error("not a Threeline song");
+  return o;
+}
+const plTitleOf = (o, file) => o.title && o.title !== "Untitled" ? o.title : (file || "").replace(/\.json$/i, "");
+
+function plRender(){
+  const name = $("#plName");
+  if (document.activeElement !== name) name.value = playlist.name || "";
+  name.readOnly = reading;
+  const list = $("#plList"), n = playlist.items.length;
+  if (!n){
+    list.innerHTML = `<div class="plempty">No songs yet. <b>Add songs…</b> picks one or more .json files — each
+      becomes a title with a copy of its song. Or write the set list first with <b>+ Title</b>, and link each
+      title's .json after.</div>`;
+    return;
+  }
+  list.innerHTML = playlist.items.map((it, k) => `
+    <div class="plrow${it.id === plCurrent ? " cur" : ""}${k === plFocus ? " focus" : ""}" data-id="${it.id}">
+      <span class="plnum">${k + 1}</span>
+      <button class="plgo" data-pl="open" ${it.text ? "" : "disabled"}
+        title="${it.text ? "Open this song" : "No .json linked to this title yet"}">${esc(it.title || "Untitled")}<small>${
+        it.text ? esc(it.file || "") : "no file linked"}</small></button>
+      <span class="pledit">
+        <button class="btn" data-pl="link" title="${it.text ? "Take a fresh copy from the .json — after changing it outside Threeline, or to link another file" : "Choose the .json for this title"}">${it.text ? "Relink" : "Link file…"}</button>
+        <button class="mini" data-pl="title" title="Rename">✎</button>
+        <button class="mini" data-pl="up" ${k ? "" : "disabled"} title="Earlier in the set">▲</button>
+        <button class="mini" data-pl="down" ${k < n - 1 ? "" : "disabled"} title="Later in the set">▼</button>
+        <button class="mini" data-pl="del" title="Take it off the list (the file itself is not touched)">✕</button>
+      </span>
+    </div>`).join("");
+}
+
+function plShow(){
+  closeExportMenu();
+  plFocus = Math.max(0, playlist.items.findIndex(it => it.id === plCurrent));
+  if (!playlist.items.length) plFocus = -1;
+  $("#plDlg").hidden = false;
+  plRender();
+  const cur = $("#plList .plrow.focus");
+  if (cur) cur.scrollIntoView({ block: "nearest" });
+}
+function plClose(){ $("#plDlg").hidden = true; }
+function plToggle(){ plOpenDlg() ? plClose() : plShow(); }
+
+function plOpen(id){
+  const it = plItem(id);
+  if (!it || !it.text) return;
+  if (!okToReplace(`Open “${it.title || "Untitled"}”`)) return;
+  let obj;
+  try { obj = plParse(it.text); }
+  catch(err){ alert("Could not open that song:\n" + err.message); return; }
+  if (isPlaying()) stopPlayback();
+  if (reading) stopAutoScroll();
+  loadSong(obj);
+  plCurrent = it.id;
+  // no handle: Save asks where, starting from the linked file's name
+  fileHandle = null; fileName = it.file || ""; savedText = null;
+  rememberHandle(null);
+  markClean(songText());
+  updateFileState();
+  if (reading) fitReading();
+  $("#scrollarea").scrollTop = 0;
+  plClose();
+}
+
+// After a save: the copy in the list follows the song.
+function plSaved(text, name){
+  let hit = false;
+  for (const it of playlist.items)
+    if (it.id === plCurrent || (name && it.file === name)){ it.text = text; if (name) it.file = name; hit = true; }
+  if (hit) plChanged();
+}
+
+function plPick(mode, id){
+  plPicking = { mode, id };
+  const inp = $("#plFiles");
+  inp.multiple = mode === "add";
+  inp.click();
+}
+$("#plFiles").addEventListener("change", async e => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (!files.length) return;
+  if (plPicking.mode === "list"){
+    try { plFromFile(await files[0].text()); }
+    catch(err){ alert("Could not open that playlist:\n" + err.message); }
+    return;
+  }
+  const bad = [];
+  for (const f of files){
+    try {
+      const text = await f.text(), o = plParse(text);
+      if (plPicking.mode === "link"){
+        const it = plItem(plPicking.id);
+        if (it){ it.text = text; it.file = f.name; if (!it.title) it.title = plTitleOf(o, f.name); }
+      } else playlist.items.push({ id: plId(), title: plTitleOf(o, f.name), file: f.name, text });
+    } catch(err){ bad.push(f.name); }
+  }
+  if (bad.length) alert("Not a Threeline song, so not linked:\n" + bad.join("\n"));
+  plChanged();
+});
+
+function plSaveFile(){
+  const data = { threelinePlaylist: 1, name: playlist.name || "",
+    items: playlist.items.map(it => ({ title: it.title, file: it.file, song: it.text ? JSON.parse(it.text) : null })) };
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = ((playlist.name || "playlist").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "playlist")
+             + ".playlist.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function plFromFile(text){
+  const o = JSON.parse(text);
+  if (!o || o.threelinePlaylist !== 1 || !Array.isArray(o.items))
+    throw new Error("not a Threeline playlist — songs go in with Add songs…");
+  if (playlist.items.length
+      && !confirm(`Replace the playlist “${playlist.name || "Playlist"}” (${playlist.items.length} songs) with this one?`)) return;
+  playlist = { name: o.name || "", items: o.items.map(x => ({
+    id: plId(), title: x.title || "", file: x.file || "", text: x.song ? JSON.stringify(x.song, null, 2) : null })) };
+  plCurrent = null;
+  plChanged();
+}
+
+$("#plList").addEventListener("click", e => {
+  const b = e.target.closest("button[data-pl]"), row = e.target.closest(".plrow");
+  if (!b || !row || b.disabled) return;
+  const id = row.dataset.id, k = playlist.items.findIndex(it => it.id === id), it = playlist.items[k];
+  switch (b.dataset.pl){
+    case "open":  plOpen(id); return;
+    case "link":  plPick("link", id); return;
+    case "title": {
+      const t = prompt("Title", it.title || "");
+      if (t !== null){ it.title = t.trim(); plChanged(); }
+      return;
+    }
+    case "up": case "down": {
+      const j = k + (b.dataset.pl === "up" ? -1 : 1);
+      [playlist.items[k], playlist.items[j]] = [playlist.items[j], playlist.items[k]];
+      plFocus = j; plChanged(); return;
+    }
+    case "del":
+      if (!confirm(`Take “${it.title || "Untitled"}” off the list? The .json file itself stays where it is.`)) return;
+      playlist.items.splice(k, 1);
+      if (plCurrent === id) plCurrent = null;
+      plFocus = Math.min(plFocus, playlist.items.length - 1);
+      plChanged(); return;
+  }
+});
+document.querySelector(".plfoot").addEventListener("click", e => {
+  const b = e.target.closest("button[data-plf]");
+  if (!b) return;
+  switch (b.dataset.plf){
+    case "add":  plPick("add"); break;
+    case "open": plPick("list"); break;
+    case "save": plSaveFile(); break;
+    case "title": {
+      const t = prompt("Title of the song (link its .json after)");
+      if (t && t.trim()){ playlist.items.push({ id: plId(), title: t.trim(), file: "", text: null }); plChanged(); }
+      break;
+    }
+    case "this": {
+      const it = { id: plId(), title: plTitleOf(song, fileName), file: fileName || suggestedName(), text: songText() };
+      playlist.items.push(it);
+      plCurrent = it.id;
+      plChanged();
+      break;
+    }
+    case "clear":
+      if (playlist.items.length && !confirm(`Start a new, empty playlist? “${playlist.name || "Playlist"}” goes — use Save list… first to keep it.`)) break;
+      playlist = { name: "", items: [] }; plCurrent = null; plChanged();
+      break;
+  }
+});
+$("#plName").addEventListener("input", e => { playlist.name = e.target.value; plStore(); });
+$("#plClose").addEventListener("click", plClose);
+$("#plDlg").addEventListener("mousedown", e => { if (e.target === e.currentTarget) plClose(); });
+$("#btnList").addEventListener("click", plToggle);
+$("#rList").addEventListener("click", plToggle);
+
+// While the list is up it has the keys: ↑ ↓ (a pedal too) move along it,
+// Enter opens, Esc closes — and none of them reach the music behind it.
+document.addEventListener("keydown", e => {
+  if (!plOpenDlg()) return;
+  const k = e.key, n = playlist.items.length;
+  if (document.activeElement === $("#plName")){          // typing the name
+    if (k === "Enter"){ e.preventDefault(); $("#plName").blur(); }
+    else if (k === "Escape"){ e.preventDefault(); $("#plName").blur(); plClose(); }
+    e.stopImmediatePropagation();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey) return;                     // ⌘S and the like still work
+  e.stopImmediatePropagation();
+  if (k === "Escape" || k === "l" || k === "L"){ e.preventDefault(); plClose(); }
+  else if ((k === "ArrowDown" || k === "PageDown" || k === "ArrowUp" || k === "PageUp") && n){
+    e.preventDefault();
+    const d = (k === "ArrowDown" || k === "PageDown") ? 1 : -1;
+    plFocus = plFocus < 0 ? 0 : Math.max(0, Math.min(n - 1, plFocus + d));
+    plRender();
+    const r = $("#plList .plrow.focus");
+    if (r) r.scrollIntoView({ block: "nearest" });
+  }
+  else if (k === "Enter" && plFocus >= 0){ e.preventDefault(); plOpen(playlist.items[plFocus].id); }
+}, true);
+
+plLoad();
 
 $("#btnOpen").addEventListener("click", openFile);
 $("#fileInput").addEventListener("change", e => {
@@ -8326,6 +8688,7 @@ $("#rScroll").addEventListener("click", toggleAutoScroll);
 $("#rIn").addEventListener("click", () => setReadZoom(readZoom + 0.1));
 $("#rOut").addEventListener("click", () => setReadZoom(readZoom - 0.1));
 $("#rCols").addEventListener("click", toggleReadCols);
+$("#rAwake").addEventListener("click", toggleKeepAwake);
 $("#pzIn").addEventListener("click", () => setPracticeZoom(practiceZoom + 0.05));
 $("#pzOut").addEventListener("click", () => setPracticeZoom(practiceZoom - 0.05));
 $("#pzLabel").addEventListener("click", () => setPracticeZoom(1));
