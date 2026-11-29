@@ -1855,6 +1855,51 @@ function anchorNote(){
   return ns[barAnchor(curSection(), cursor.i)];
 }
 
+// What VexFlow's clef and key signature take at the start of a line
+const vexHeadW = () => 40 + 9 * Math.abs(keyFifths());
+
+// The narrowest VexFlow can set a bar's notes in Staff + TAB without them
+// running together: its own measure of the notes, accidentals and dots, plus
+// a little air per note and the padding inside the barlines. Threeline's own
+// note widths are roomier than this for plain bars, and tighter for bars
+// thick with sharps, so the layout asks VexFlow itself.
+function vexBarMinW(notes, items, sig){
+  if (!items.length || !window.Vex) return 0;
+  const VF = Vex.Flow, fifths = keyFifths(), spell = keySpell(fifths), barAcc = new Map();
+  const sn = [], tn = [], byI = new Map();
+  for (const it of items){
+    const n = notes[it.i], dur = VXD[n.dur] || "q";
+    if (n.rest){
+      sn.push(new VF.StaveNote({ clef: "bass", keys: ["d/3"], duration: dur + "r", dots: n.dots }));
+      tn.push(new VF.GhostNote({ duration: dur, dots: n.dots }));
+      continue;
+    }
+    const tin = isTiedInto(notes, it.i);
+    const written = gripMidis(n).slice().sort((a, b) => a - b).map(writtenMidi);
+    const s = new VF.StaveNote({ clef: "bass", keys: written.map(mi => vxKey(mi, spell) + (n.dead ? "/x2" : "")),
+                                 duration: dur, dots: n.dots, auto_stem: true });
+    written.forEach((mi, k) => {
+      const acc = staffPos(mi, fifths, spell, barAcc, tin).acc;
+      if (acc && !n.dead) s.addModifier(new VF.Accidental(acc), k);
+    });
+    for (let k = 0; k < n.dots; k++) VF.Dot.buildAndAttach([s], { all: true });
+    sn.push(s); byI.set(it.i, s);
+    tn.push(new VF.TabNote({ positions: gripVoices(n).map(v => ({ str: 1, fret: n.dead ? "x" : v.fret })),
+                             duration: dur, dots: n.dots }));
+  }
+  try {
+    // beamed as drawn: a flag on every eighth would make the bar look far wider
+    for (const g of beamGroups(notes, { items, sig }, true)){
+      const ss = g.items.map(it => byI.get(it.i)).filter(Boolean);
+      if (ss.length >= 2) new VF.Beam(ss, true);
+    }
+    const voice = list => new VF.Voice({ num_beats: 4, beat_value: 4 }).setMode(VF.Voice.Mode.SOFT).addTickables(list);
+    const sv = voice(sn), tv = voice(tn);
+    const w = new VF.Formatter().joinVoices([sv]).joinVoices([tv]).preCalculateMinTotalWidth([sv, tv]);
+    return w + 2 * items.length + 34;
+  } catch(e){ return 0; }
+}
+
 function barsPerLine(){
   const v = song.barsPerLine;
   return (v && v !== "auto") ? +v : 0;
@@ -1884,6 +1929,7 @@ function layoutSection(sec, forceBpl){
   refreshMetrics();
   const notes = sec.notes;
   const si = song.sections.indexOf(sec);
+  const vexLayout = !forceBpl && (notation === "stafftab" || notation === "stafftabn");
   // the song's opening metre is printed even though nothing has changed yet
   const opensSong = si === song.sections.findIndex(x => !x.ref && x.notes.length);
   const measures = splitMeasures(notes, sigAt(si)).map((m, bi) => {
@@ -1911,8 +1957,12 @@ function layoutSection(sec, forceBpl){
       const ly = notes[it.i].lyric;
       if (ly) minScale = Math.max(minScale, (textW(ly, FONT_LYRIC) + 8) / it.w);
     }
+    // In Staff + TAB a bar squeezed below what VexFlow needs runs into the next
+    // one and the tab drifts from the staff, so there that is its minimum too.
     const minW = forceBpl
       ? chordGridMinW(notes, items, w, flags && flags.repStart ? REPEAT_W : 0, flags && flags.repEnd ? REPEAT_W : 0)
+      : vexLayout ? Math.max(w * Math.min(1, minScale), vexBarMinW(notes, items, m.sig) + padL - MEASURE_PAD_L
+                             + (flags && flags.repEnd ? REPEAT_W : 0))
       : w * Math.min(1, minScale);
     return { items, w, minW, x: 0, first,
              sig:m.sig, showSig, sigX: padL - sigW / 2 };
@@ -1929,7 +1979,8 @@ function layoutSection(sec, forceBpl){
   let cur = [], used = 0, need = 0;
   for (const m of measures){
     const manual = m.first >= 0 && (notes[m.first].brk || notes[m.first].pageBrk);
-    const full = bpl ? cur.length >= bpl || need + m.minW > CONTENT_W
+    // (Staff + TAB also keeps room for the clef and key at the start of the line)
+    const full = bpl ? cur.length >= bpl || need + m.minW > CONTENT_W - (vexLayout ? vexHeadW() : 0)
                      : used + m.w > CONTENT_W;
     if (cur.length && (manual || full)){
       systems.push({ measures:cur, used, crowded: bpl && cur.length < bpl && !manual });
@@ -3117,9 +3168,10 @@ function vexEngrave(sec, sys, barNo, opts, W){
   const vfOf = new Map();          // note index → { s: StaveNote, t: TabNote|GhostNote }
   const staves = [];
   const pending = [];              // drawn after every bar is formatted
-  sys.measures.forEach((m, mi) => {
-    const x = mi === 0 ? 0 : mapX(m.x);
-    const w = mapX(m.x + m.w) - x;
+
+  // A bar's two staves, with what they carry: clef and key on the first bar
+  // of the line, a metre where it changes, repeat signs.
+  const makeStaves = (m, mi, x, w) => {
     const stave = new VF.Stave(x, STAFF_Y, w);
     const tabS  = new VF.TabStave(x, 0, w, { num_lines: nStr });
     tabS.setY(stave.getBottomLineY() + tabGap - (tabS.getYForLine(0) - tabS.getY()));
@@ -3134,11 +3186,16 @@ function vexEngrave(sec, sys, barNo, opts, W){
     if (here && here.repEnd){ stave.setEndBarType(VF.Barline.type.REPEAT_END); tabS.setEndBarType(VF.Barline.type.REPEAT_END); }
     const nsx = Math.max(stave.getNoteStartX(), tabS.getNoteStartX());
     stave.setNoteStartX(nsx); tabS.setNoteStartX(nsx);
-    stave.setContext(ctx).draw(); tabS.setContext(ctx).draw();
-    if (mi === 0) new VF.StaveConnector(stave, tabS).setType("singleLeft").setContext(ctx).draw();
-    staves.push({ m, stave, tabS });
+    return { stave, tabS, nsx };
+  };
 
-    // ---- the bar's notes
+  // ---- pass 1: every bar's notes, and the room VexFlow needs to set them.
+  // layoutSection measures bars with Threeline's own note widths, and a fixed
+  // number of bars to the line shares the width out evenly — but a bar with a
+  // clef, a metre, a repeat sign and a run of sharps can need more than its
+  // share. Set short, its notes ran on into the next bar and the tab no longer
+  // stood under the staff. So the bars are measured first and drawn after.
+  const bars = sys.measures.map((m, mi) => {
     const sn = [], tn = [];
     const barAcc = new Map();
     for (const it of m.items){
@@ -3166,7 +3223,7 @@ function vexEngrave(sec, sys, barNo, opts, W){
       }
       for (let k = 0; k < n.dots; k++) VF.Dot.buildAndAttach([s], { all: true });
       sn.push(s); tn.push(t);
-      vfOf.set(it.i, { s, t, stave, tabS });
+      vfOf.set(it.i, { s, t });               // the staves are added in pass 2
     }
 
     // triplets: VexFlow needs the group to fix the timing of both rows
@@ -3202,15 +3259,60 @@ function vexEngrave(sec, sys, barNo, opts, W){
       }
     }
 
+    let sv = null, tv = null, fmt = null, need = 0;
     if (sn.length){
       const mode = VF.Voice.Mode.SOFT;
-      const sv = new VF.Voice({ num_beats: m.sig.beats, beat_value: m.sig.unit }).setMode(mode).addTickables(sn);
-      const tv = new VF.Voice({ num_beats: m.sig.beats, beat_value: m.sig.unit }).setMode(mode).addTickables(tn);
-      new VF.Formatter().joinVoices([sv]).joinVoices([tv])
-        .format([sv, tv], Math.max(20, stave.getNoteEndX() - nsx - 12));
-      sv.draw(ctx, stave); tv.draw(ctx, tabS);
-      beams.forEach(b => b.setContext(ctx).draw());
-      tuplets.forEach(t => t.setContext(ctx).draw());
+      sv = new VF.Voice({ num_beats: m.sig.beats, beat_value: m.sig.unit }).setMode(mode).addTickables(sn);
+      tv = new VF.Voice({ num_beats: m.sig.beats, beat_value: m.sig.unit }).setMode(mode).addTickables(tn);
+      fmt = new VF.Formatter().joinVoices([sv]).joinVoices([tv]);
+      need = fmt.preCalculateMinTotalWidth([sv, tv]);
+    }
+    // plus the stave's furniture in front, the barline behind, and the 12px
+    // the notes are kept clear of it below — and a little air to breathe
+    const probe = makeStaves(m, mi, 0, 400);
+    need += probe.nsx + (400 - probe.stave.getNoteEndX()) + 12 + 2 * m.items.length;
+    return { m, sv, tv, fmt, beams, tuplets, need };
+  });
+
+  // ---- the widths: as laid out, unless a bar needs more. Then it gets what it
+  // needs and the others keep their proportions in what is left. A short line
+  // (the last of a section, with a fixed number of bars to the line) may run
+  // on towards the margin for it. Too little room even so: all squeeze alike.
+  const laid = sys.measures.map((m, mi) => mapX(m.x + m.w) - (mi === 0 ? 0 : mapX(m.x)));
+  const needs = bars.map(b => b.need);
+  let widths = laid;
+  if (laid.some((w, i) => w < needs[i] - 0.5)){
+    const total = laid.reduce((a, w) => a + w, 0), sumNeed = needs.reduce((a, w) => a + w, 0);
+    const T = Math.max(total, Math.min(W - 4, sumNeed));
+    if (sumNeed >= T) widths = needs.map(n => n * T / sumNeed);
+    else {
+      const fixed = new Set();
+      let left = T;
+      for (;;){
+        const freeLaid = laid.reduce((a, w, i) => a + (fixed.has(i) ? 0 : w), 0);
+        const scale = left / freeLaid;
+        const short = laid.map((w, i) => i).filter(i => !fixed.has(i) && laid[i] * scale < needs[i]);
+        if (!short.length){ widths = laid.map((w, i) => fixed.has(i) ? needs[i] : w * scale); break; }
+        for (const i of short){ fixed.add(i); left -= needs[i]; }
+      }
+    }
+  }
+
+  // ---- pass 2: the staves at those widths, and the notes set in them
+  let bx = 0;
+  bars.forEach((b, mi) => {
+    const m = b.m, x = bx, w = widths[mi];
+    bx += w;
+    const { stave, tabS, nsx } = makeStaves(m, mi, x, w);
+    stave.setContext(ctx).draw(); tabS.setContext(ctx).draw();
+    if (mi === 0) new VF.StaveConnector(stave, tabS).setType("singleLeft").setContext(ctx).draw();
+    staves.push({ m, stave, tabS });
+    for (const it of m.items){ const v = vfOf.get(it.i); v.stave = stave; v.tabS = tabS; }
+    if (b.sv){
+      b.fmt.format([b.sv, b.tv], Math.max(20, stave.getNoteEndX() - nsx - 12));
+      b.sv.draw(ctx, stave); b.tv.draw(ctx, tabS);
+      b.beams.forEach(x => x.setContext(ctx).draw());
+      b.tuplets.forEach(x => x.setContext(ctx).draw());
     }
   });
 
