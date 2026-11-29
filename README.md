@@ -5,6 +5,9 @@ sits on the neck, and what it is called.
 
 **→ https://ubrowz.github.io/threeline/**
 
+To practise rather than write: [Thumpline](https://thumpline.com/), by the same
+maker, is a bass practice app with a band that plays along.
+
 The two files that get served:
 
 - `index.html` — the landing page
