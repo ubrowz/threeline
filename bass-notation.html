@@ -476,7 +476,7 @@
     <div class="brand">Threeline</div>
     <button class="btn" id="btnPanel" title="Switch between the sheet and the setup column">Setup</button>
     <button class="btn" id="btnNew" title="Start again with an empty transcription. Save this one first if you want to keep it.">New</button>
-    <button class="btn" id="btnOpen" title="Open a .json transcription, or a .mid or iReal Pro chart to turn into a starting draft">Open…</button>
+    <button class="btn" id="btnOpen" title="Open a .json transcription, or a MIDI, iReal Pro chart or Guitar Pro file (.gp, .gp3, .gp4, .gp5) to turn into a starting draft">Open…</button>
     <button class="btn primary" id="btnSave" title="Save (⌘S)">Save</button>
     <button class="btn" id="btnSaveAs" title="Save to a new file (⇧⌘S)">Save as…</button>
     <button class="btn" id="btnExport" title="Save a copy in another format — a MIDI file, or an iReal Pro chart">Export…</button>
@@ -502,7 +502,7 @@
     <span class="muted" id="saveState"></span>
     <button class="btn" id="btnUndo" title="Undo (⌘Z)">Undo</button>
     <button class="btn" id="btnRedo" title="Redo (⇧⌘Z)">Redo</button>
-    <input type="file" id="fileInput" accept=".json,.mid,.midi,.html,.htm,.txt,application/json,audio/midi,text/html,text/plain" hidden>
+    <input type="file" id="fileInput" accept=".json,.mid,.midi,.html,.htm,.txt,.gp,.gp3,.gp4,.gp5,.gpx,application/json,audio/midi,text/html,text/plain" hidden>
   </div>
 
   <div class="rotatehint">Rotate your phone for more room</div>
@@ -8194,11 +8194,12 @@ const FILE_TYPES = [{
   description: "Threeline transcription",
   accept: { "application/json": [".json"] }
 }];
-// Open takes a MIDI or an iReal Pro chart too, each a starting draft.
+// Open takes a MIDI, an iReal Pro chart or a Guitar Pro file too, each a starting draft.
 const OPEN_TYPES = [{
-  description: "Transcription, MIDI or iReal Pro",
+  description: "Transcription, MIDI, iReal Pro or Guitar Pro",
   accept: { "application/json": [".json"], "audio/midi": [".mid", ".midi"],
-            "text/html": [".html", ".htm"], "text/plain": [".txt"] }
+            "text/html": [".html", ".htm"], "text/plain": [".txt"],
+            "application/octet-stream": [".gp", ".gp3", ".gp4", ".gp5", ".gpx"] }
 }];
 
 function suggestedName(){
@@ -8354,6 +8355,10 @@ async function openFile(){
       ...(fileHandle ? { startIn: fileHandle } : {})
     });
     const file = await handle.getFile();
+    if (isGpName(handle.name)){
+      importGp(new Uint8Array(await file.arrayBuffer()), handle.name);
+      return;                            // a Guitar Pro file is not somewhere to save back to either
+    }
     if (isMidiName(handle.name)){
       importMidi(new Uint8Array(await file.arrayBuffer()), handle.name);
       return;                            // a .mid is not somewhere to save back to
@@ -8694,7 +8699,10 @@ $("#fileInput").addEventListener("change", e => {
   const f = e.target.files[0];
   if (!f) return;
   const r = new FileReader();
-  if (isMidiName(f.name)){
+  if (isGpName(f.name)){
+    r.onload = () => importGp(new Uint8Array(r.result), f.name);
+    r.readAsArrayBuffer(f);
+  } else if (isMidiName(f.name)){
     r.onload = () => importMidi(new Uint8Array(r.result), f.name);
     r.readAsArrayBuffer(f);
   } else {
@@ -8874,6 +8882,544 @@ function importMidi(bytes, name){
   if (read.adrift) bits.push(read.adrift + " outside this bass's range, put as close as they go");
   say("Imported " + name + " — " + bits.join(", ")
       + ". The fingering is worked out, not read: MIDI does not record it. Change what does not suit you.");
+}
+
+/* ============================================================
+   Guitar Pro import — .gp (Guitar Pro 7 and 8) and .gp3 / .gp4 / .gp5
+   ============================================================ */
+// Both kinds are read into the same plain picture of the score, and one
+// converter turns the chosen track of that into a Threeline song:
+//   { title, artist, tempo, tracks:[{ name, tuning (low → high, MIDI), drums, notes }],
+//     bars:[{ num, den, repStart, repEnd (times played; 0 = none), ending, marker, key }],
+//     beats(track, bar) → [{ value (1 whole … 16 sixteenth …), dots, tup:[n, d] | null,
+//                            rest, empty, grace, notes, slap, pop, chord }] }
+// and a note is { string (0 = lowest), fret, tieDest, dead, hopo, slide, accent, stac },
+// hopo and slide meaning "to the next note", as Threeline's links do.
+// Guitar Pro 6 (.gpx) is a packed format of its own, and is not read.
+const isGpName = n => /\.(gp|gp3|gp4|gp5|gpx)$/i.test(n || "");
+
+// ---- Guitar Pro 3, 4 and 5: a binary format, little-endian, read field by
+// field in the order Guitar Pro wrote it — every field has to be stepped over
+// even when nothing in it is wanted. (Layout as documented by PyGuitarPro.)
+function readGp345(bytes){
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dec = new TextDecoder("windows-1252");
+  let p = 0;
+  const need = k => { if (k < 0 || p + k > bytes.length) throw new Error("the file ends too soon: damaged, or not a Guitar Pro file"); };
+  const u8  = () => { need(1); return bytes[p++]; };
+  const i8  = () => { need(1); return dv.getInt8(p++); };
+  const i16 = () => { need(2); const v = dv.getInt16(p, true); p += 2; return v; };
+  const i32 = () => { need(4); const v = dv.getInt32(p, true); p += 4; return v; };
+  const skip = k => { need(k); p += k; };
+  const text = k => { need(k); const s = dec.decode(bytes.subarray(p, p + k)); p += k; return s; };
+  const byteStr = count => { const size = u8(); return text(count).slice(0, size); };
+  const intByteStr = () => byteStr(Math.max(0, i32() - 1));
+  const intStr = () => text(Math.max(0, i32()));
+
+  const version = byteStr(30);
+  const vm = /^FICHIER GUITAR PRO [vL](\d)\.(\d\d)/.exec(version);
+  if (!vm) throw new Error(/CLIPBOARD/.test(version) ? "it is a Guitar Pro clipboard, not a song" : "it is not a Guitar Pro 3, 4 or 5 file");
+  const major = +vm[1], v5x = major === 5 && +vm[2] > 0, v500 = major === 5 && !v5x;
+  if (major < 3 || major > 5) throw new Error("Guitar Pro " + major + " files are not supported");
+
+  // score information
+  const title = intByteStr(), subtitle = intByteStr(), artist = intByteStr();
+  intByteStr(); intByteStr();                        // album, words
+  if (major === 5) intByteStr();                     // music
+  intByteStr(); intByteStr(); intByteStr();          // copyright, tabbed by, instructions
+  for (let k = i32(); k > 0; k--) intByteStr();      // notice
+  if (major < 5) u8();                               // triplet feel
+  if (major >= 4){ i32(); for (let k = 0; k < 5; k++){ i32(); intStr(); } }   // lyrics
+  if (major === 5){
+    if (v5x){ i32(); i32(); skip(11); }              // RSE master effect
+    skip(4 * 7); i16(); for (let k = 0; k < 10; k++) intByteStr();   // page setup
+    intByteStr();                                    // tempo name
+  }
+  const tempo = i32();
+  if (v5x) u8();                                     // hide tempo
+  const key = major === 5 ? i8() : i32();
+  if (major === 4) i8();
+  if (major === 5) i32();
+  skip(64 * 12);                                     // MIDI channels
+  if (major === 5){ skip(19 * 2); i32(); }           // directions, reverb
+  const barCount = i32(), trackCount = i32();
+  if (barCount < 0 || barCount > 100000 || trackCount < 0 || trackCount > 1000) throw new Error("it does not look like a Guitar Pro file");
+
+  // bars: metre, repeats, endings, markers, key
+  const bars = [];
+  for (let b = 0; b < barCount; b++){
+    const prev = bars[b - 1];
+    if (major === 5 && prev) skip(1);
+    const f = u8();
+    const h = { num: prev ? prev.num : 4, den: prev ? prev.den : 4, repStart: !!(f & 4), repEnd: 0,
+                ending: 0, marker: "", key: prev ? prev.key : key, mask: 0 };
+    if (f & 1) h.num = i8();
+    if (f & 2) h.den = i8();
+    // Guitar Pro 5 stores how many times the repeat is played; 3 and 4 how many times it repeats
+    if (f & 8){ const r = i8(); h.repEnd = major === 5 ? r : r + 1; }
+    if (major < 5){
+      if (f & 16){                                   // the endings this bar is, counted from the repeat
+        const value = u8();
+        let taken = 0;
+        for (let k = b - 1; k >= 0 && !bars[k].repStart; k--) taken |= bars[k].mask;
+        h.mask = ((1 << value) - 1) ^ taken;
+      }
+      if (f & 32){ h.marker = intByteStr(); skip(4); }
+      if (f & 64){ h.key = i8(); i8(); }
+    } else {
+      if (f & 32){ h.marker = intByteStr(); skip(4); }
+      if (f & 64){ h.key = i8(); i8(); }
+      if (f & 16) h.mask = u8();
+      if (f & 3) skip(4);                            // beaming
+      if (!(f & 16)) skip(1);
+      u8();                                          // triplet feel
+    }
+    for (let k = 0; k < 8; k++) if (h.mask & (1 << k)){ h.ending = k + 1; break; }
+    bars.push(h);
+  }
+
+  // tracks: name, strings and tuning (stored highest string first)
+  const tracks = [];
+  for (let t = 0; t < trackCount; t++){
+    if (major === 5 && (t === 0 || v500)) skip(1);
+    const flags = u8();
+    const name = byteStr(40).trim();
+    const nStr = i32();
+    const tun = [];
+    for (let k = 0; k < 7; k++){ const v = i32(); if (k < nStr) tun.push(v); }
+    i32();                                           // port
+    const channel = i32() - 1; i32();
+    i32(); i32(); skip(4);                           // frets, capo, colour
+    if (major === 5){
+      i16(); skip(3); i32(); i32(); i32(); skip(12);
+      i32(); i32(); i32(); if (v500){ i16(); skip(1); } else i32();
+      if (v5x){ skip(4); intByteStr(); intByteStr(); }
+    }
+    tracks.push({ name, nStr, tuning: tun.slice().reverse(), drums: !!(flags & 1) || channel % 16 === 9 });
+  }
+  if (major === 5) skip(v500 ? 2 : 1);
+
+  const TUP = { 3:[3,2], 5:[5,4], 6:[6,4], 7:[7,4], 9:[9,8], 10:[10,8], 11:[11,8], 12:[12,8], 13:[13,8] };
+  const readBend = () => { i8(); i32(); const n = i32(); skip(n * 9); };
+  const readChord = () => {
+    if (!u8()){                                      // the old, short form
+      const name = intByteStr();
+      if (i32()) skip(6 * 4);
+      return name;
+    }
+    if (major === 3){ skip(25); const name = byteStr(22); skip(76); return name; }
+    skip(16); const name = byteStr(22); skip(67); return name;
+  };
+  const readBeatEffects = beat => {
+    const slap = v => { if (v === 2) beat.slap = true; if (v === 3) beat.pop = true; };
+    if (major === 3){
+      const f = u8();
+      if (f & 32){ slap(u8()); i32(); }
+      if (f & 64) skip(2);
+      return;
+    }
+    const f1 = u8(), f2 = u8();
+    if (f1 & 32) slap(i8());
+    if (f2 & 4) readBend();                          // tremolo bar
+    if (f1 & 64) skip(2);                            // stroke
+    if (f2 & 2) i8();                                // pick stroke
+  };
+  const readMix = () => {
+    i8();                                            // instrument
+    if (major === 5){ i32(); i32(); i32(); if (v500){ i16(); skip(1); skip(1); } else i32(); }
+    const vals = [i8(), i8(), i8(), i8(), i8(), i8()];
+    if (major === 5) intByteStr();                   // tempo name
+    const tempoChange = i32();
+    for (const v of vals) if (v >= 0) i8();          // how long each change takes
+    if (tempoChange >= 0){ i8(); if (v5x) u8(); }
+    if (major >= 4) i8();                            // which apply to all tracks
+    if (major === 5){ i8(); if (v5x){ intByteStr(); intByteStr(); } }   // wah, RSE effect
+  };
+  const readNoteEffects = n => {
+    if (major === 3){
+      const f = u8();
+      n.hopo = !!(f & 2);
+      if (f & 1) readBend();
+      if (f & 16) skip(4);                           // grace note
+      if (f & 4) n.slide = true;
+      return;
+    }
+    const f1 = u8(), f2 = u8();
+    n.hopo = !!(f1 & 2);
+    n.stac = !!(f2 & 1);
+    if (f1 & 1) readBend();
+    if (f1 & 16) skip(major === 5 ? 5 : 4);          // grace note
+    if (f2 & 4) skip(1);                             // tremolo picking
+    if (f2 & 8){                                     // slides: only a shift or legato slide goes to the next note
+      const s = major === 5 ? u8() : i8();
+      n.slide = major === 5 ? !!(s & 3) : (s === 1 || s === 2);
+    }
+    if (f2 & 16){ const h = i8(); if (major === 5){ if (h === 2) skip(3); else if (h === 3) skip(1); } }
+    if (f2 & 32) skip(2);                            // trill
+  };
+  const readNote = (tr, gs) => {
+    const f = u8();
+    const n = { string: tr.nStr - gs, fret: 0, tieDest: false, dead: false, hopo: false, slide: false,
+                accent: !!(f & 64) || (major === 5 && !!(f & 2)), stac: false };
+    let type = 1;
+    if (f & 32) type = u8();
+    if (major < 5 && (f & 1)) skip(2);
+    if (f & 16) i8();                                // dynamic
+    if (f & 32) n.fret = i8();
+    if (f & 128) skip(2);                            // fingering
+    if (major === 5){ if (f & 1) skip(8); u8(); }
+    if (f & 8) readNoteEffects(n);
+    n.tieDest = type === 2;
+    n.dead = type === 3;
+    if (n.fret < 0 || n.fret > 99) n.fret = 0;
+    return n;
+  };
+  const readBeat = tr => {
+    const f = u8();
+    const beat = { value: 4, dots: 0, tup: null, rest: false, empty: false, grace: false,
+                   notes: [], slap: false, pop: false, chord: "" };
+    if (f & 0x40){ const st = u8(); beat.empty = st === 0; beat.rest = st === 2; }
+    beat.value = 1 << Math.max(0, i8() + 2);
+    if (f & 1) beat.dots = 1;
+    if (f & 0x20) beat.tup = TUP[i32()] || null;
+    if (f & 2) beat.chord = readChord().trim();
+    if (f & 4) intByteStr();                         // text
+    if (f & 8) readBeatEffects(beat);
+    if (f & 0x10) readMix();
+    const sf = u8();
+    for (let s = 1; s <= tr.nStr; s++)               // string 1 is the highest
+      if (sf & (1 << (7 - s))) beat.notes.push(readNote(tr, s));
+    if (major === 5){ const f2 = i16(); if (f2 & 2048) u8(); }
+    if (!beat.notes.length) beat.rest = true;
+    return beat;
+  };
+
+  // the music: bar 1 of every track, then bar 2 of every track, …
+  const beats = tracks.map(() => []);
+  for (let b = 0; b < barCount; b++){
+    for (let t = 0; t < trackCount; t++){
+      for (let v = 0; v < (major === 5 ? 2 : 1); v++){
+        const list = [];
+        for (let k = i32(); k > 0; k--) list.push(readBeat(tracks[t]));
+        if (v === 0) beats[t][b] = list;             // the first voice is the part; a second is left out
+      }
+      if (major === 5 && p < bytes.length) u8();     // line break
+    }
+  }
+  for (const [t, tr] of tracks.entries())
+    tr.notes = beats[t].reduce((a, list) => a + list.reduce((x, be) => x + (be.rest ? 0 : be.notes.length), 0), 0);
+  return { title: title.trim() || subtitle.trim(), artist: artist.trim(), tempo, tracks, bars,
+           beats: (t, b) => beats[t][b] || [], format: "Guitar Pro " + major };
+}
+
+// ---- Guitar Pro 7 and 8: a zip, with the score as XML in Content/score.gpif.
+// The zip is read by hand, and unpacked with the browser's own inflater.
+async function unzipEntry(bytes, wanted){
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let e = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--)
+    if (dv.getUint32(i, true) === 0x06054b50){ e = i; break; }
+  if (e < 0) throw new Error("it is not a readable zip");
+  const count = dv.getUint16(e + 10, true);
+  let c = dv.getUint32(e + 16, true);
+  const utf8 = new TextDecoder();
+  for (let k = 0; k < count && c + 46 <= bytes.length; k++){
+    if (dv.getUint32(c, true) !== 0x02014b50) break;
+    const method = dv.getUint16(c + 10, true), size = dv.getUint32(c + 20, true);
+    const nLen = dv.getUint16(c + 28, true), xLen = dv.getUint16(c + 30, true), cLen = dv.getUint16(c + 32, true);
+    const at = dv.getUint32(c + 42, true);
+    const name = utf8.decode(bytes.subarray(c + 46, c + 46 + nLen));
+    c += 46 + nLen + xLen + cLen;
+    if (name !== wanted) continue;
+    const start = at + 30 + dv.getUint16(at + 26, true) + dv.getUint16(at + 28, true);
+    const data = bytes.subarray(start, start + size);
+    if (method === 0) return data;
+    if (method !== 8) throw new Error("it is packed in a way Threeline cannot unpack");
+    if (typeof DecompressionStream !== "function")
+      throw new Error("this browser cannot unpack .gp files. A recent Chrome, Edge, Safari or Firefox can");
+    const out = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(out).arrayBuffer());
+  }
+  return null;
+}
+
+function readGpif(xml){
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("the score inside it could not be read");
+  const root = doc.documentElement;
+  const kid  = (el, tag) => el ? [...el.children].find(c => c.tagName === tag) || null : null;
+  const kids = (el, tag) => el ? [...el.children].filter(c => c.tagName === tag) : [];
+  const txt  = (el, tag) => { const k = kid(el, tag); return k ? k.textContent.trim() : ""; };
+  const prop = (el, name) => kids(kid(el, "Properties"), "Property").find(p => p.getAttribute("name") === name) || null;
+  const byId = tag => new Map(kids(kid(root, tag + "s"), tag).map(e => [e.getAttribute("id"), e]));
+
+  const score = kid(root, "Score");
+  // the opening tempo, turned into quarter notes per minute
+  let tempo = 0, tempoBar = Infinity;
+  for (const a of kids(kid(kid(root, "MasterTrack"), "Automations"), "Automation")){
+    if (txt(a, "Type") !== "Tempo") continue;
+    const bar = +txt(a, "Bar") || 0;
+    if (bar >= tempoBar) continue;
+    const [bpm, unit] = txt(a, "Value").split(/\s+/).map(Number);
+    tempo = Math.round((bpm || 120) * ({ 1: 0.5, 2: 1, 3: 1.5, 4: 2, 5: 3 }[unit] || 1));
+    tempoBar = bar;
+  }
+
+  const tracks = kids(kid(root, "Tracks"), "Track").map(t => {
+    const staves = kids(kid(t, "Staves"), "Staff");
+    const where = staves[0] || t;                    // Guitar Pro 7 keeps these on the staff
+    const tp = prop(where, "Tuning") || prop(t, "Tuning");
+    const tuning = tp ? txt(tp, "Pitches").split(/\s+/).filter(Boolean).map(Number) : [];
+    const chords = new Map();
+    const dc = prop(where, "DiagramCollection") || prop(t, "DiagramCollection");
+    for (const it of kids(kid(dc, "Items"), "Item")) chords.set(it.getAttribute("id"), it.getAttribute("name") || "");
+    const type = txt(kid(t, "InstrumentSet"), "Type");
+    return { name: txt(t, "Name"), tuning, chords, type, staves: Math.max(1, staves.length),
+             drums: /drum|percussion/i.test(type) || !tuning.length, notes: 0 };
+  });
+  const staffAt = []; let o = 0;
+  for (const t of tracks){ staffAt.push(o); o += t.staves; }
+
+  const bars = kids(kid(root, "MasterBars"), "MasterBar").map(mb => {
+    const [num, den] = (txt(mb, "Time") || "4/4").split("/").map(Number);
+    const rep = kid(mb, "Repeat"), ends = txt(mb, "AlternateEndings"), sec = kid(mb, "Section");
+    return { num: num || 4, den: den || 4,
+             repStart: !!rep && rep.getAttribute("start") === "true",
+             repEnd: rep && rep.getAttribute("end") === "true" ? Math.max(2, +rep.getAttribute("count") || 2) : 0,
+             ending: ends ? Math.min(...ends.split(/\s+/).map(Number)) : 0,
+             marker: sec ? (txt(sec, "Text") || txt(sec, "Letter")) : "",
+             key: +txt(kid(mb, "Key"), "AccidentalCount") || 0,
+             ids: txt(mb, "Bars").split(/\s+/) };
+  });
+  // a first bar that is only the pickup into the song
+  if (bars.length && kid(kid(root, "MasterTrack"), "Anacrusis")) bars[0].pickup = true;
+
+  const barEls = byId("Bar"), voiceEls = byId("Voice"), beatEls = byId("Beat"), noteEls = byId("Note"), rhythms = byId("Rhythm");
+  const VALUES = { Whole: 1, Half: 2, Quarter: 4, Eighth: 8, "16th": 16, "32nd": 32, "64th": 64, "128th": 128 };
+  const beats = (ti, bi, depth = 0) => {
+    const bar = barEls.get(bars[bi].ids[staffAt[ti]]);
+    // a "repeat the last bar" sign (%), or the two-bar one, stands for the notes it repeats
+    const simile = txt(bar, "SimileMark");
+    if (simile && depth < 8){
+      const back = simile === "Simple" ? 1 : 2;
+      if (bi - back >= 0) return beats(ti, bi - back, depth + 1);
+    }
+    const voice = bar && voiceEls.get(txt(bar, "Voices").split(/\s+/)[0]);
+    if (!voice) return [];
+    return txt(voice, "Beats").split(/\s+/).filter(Boolean).map(id => {
+      const be = beatEls.get(id), rr = kid(be, "Rhythm"), rh = rr && rhythms.get(rr.getAttribute("ref"));
+      const dot = kid(rh, "AugmentationDot"), tu = kid(rh, "PrimaryTuplet");
+      const beat = { value: VALUES[txt(rh, "NoteValue")] || 4, dots: dot ? (+dot.getAttribute("count") || 1) : 0,
+                     tup: tu ? [+tu.getAttribute("num"), +tu.getAttribute("den")] : null,
+                     rest: false, empty: false, grace: !!kid(be, "GraceNotes"),
+                     notes: [], chord: tracks[ti].chords.get(txt(be, "Chord")) || "",
+                     // slap and pop belong to the beat here (a note can carry them as well)
+                     slap: !!prop(be, "Slapped"), pop: !!prop(be, "Popped") };
+      for (const nid of txt(be, "Notes").split(/\s+/).filter(Boolean)){
+        const ne = noteEls.get(nid);
+        if (!ne) continue;
+        const has = name => !!prop(ne, name);
+        const tie = kid(ne, "Tie"), accent = +txt(ne, "Accent") || 0, slide = +txt(prop(ne, "Slide"), "Flags") || 0;
+        if (has("Slapped")) beat.slap = true;
+        if (has("Popped")) beat.pop = true;
+        beat.notes.push({ string: +txt(prop(ne, "String"), "String") || 0, fret: +txt(prop(ne, "Fret"), "Fret") || 0,
+                          tieDest: !!tie && tie.getAttribute("destination") === "true",
+                          dead: has("Muted"), hopo: has("HopoOrigin"), slide: !!(slide & 3),
+                          accent: !!(accent & 12), stac: !!(accent & 1) });
+      }
+      beat.rest = !beat.notes.length;
+      return beat;
+    });
+  };
+  tracks.forEach((t, ti) => {
+    if (t.drums) return;
+    for (let bi = 0; bi < bars.length; bi++)
+      for (const be of beats(ti, bi)) if (!be.grace) t.notes += be.notes.length;
+  });
+  return { title: txt(score, "Title") || txt(score, "SubTitle"), artist: txt(score, "Artist"),
+           tempo: tempo || 120, tracks, bars, beats, format: "Guitar Pro 7/8" };
+}
+
+// ---- one track of either into a Threeline song
+const GP_TICKS = { 1: 3840, 2: 1920, 4: 960, 8: 480, 16: 240 };
+const GP_DUR = { 1: "w", 2: "h", 4: "q", 8: "e", 16: "s" };
+
+// a stretch of time as rests, longest first
+function restsFor(ticks){
+  const out = [];
+  for (const [dur, t] of [["w", 3840], ["h", 1920], ["q", 960], ["e", 480], ["s", 240]])
+    for (; ticks >= t - 1; ticks -= t){
+      if (ticks >= t * 1.5 - 1 && dur !== "s"){ out.push({ dur, dots: 1, rest: true }); ticks -= t / 2; }
+      else out.push({ dur, dots: 0, rest: true });
+    }
+  return out;
+}
+
+function songFromGp(score, ti, name){
+  const tr = score.tracks[ti];
+  const tun = tr.tuning.length >= 2 ? tr.tuning : DEFAULT_TUNING;
+  const report = { notes: 0, fitted: 0, merged: 0, tuplets: 0, offNeck: 0 };
+  const sections = [];
+  let sec = null, prevNote = null, prevSig = null;
+  const lastFret = new Map();                       // string → fret, for a tied note that does not repeat it
+
+  score.bars.forEach((bar, bi) => {
+    if (!sec || bar.marker){ sec = newSection(bar.marker || ""); sections.push(sec); }
+    const want = Math.round(3840 * bar.num / bar.den);
+    const notes = [];
+    let owed = 0;                                   // what is left of a 16th standing in for very short notes
+    for (const b of score.beats(ti, bi)){
+      if (b.empty || b.grace) continue;
+      let ticks = (3840 / b.value) * (2 - Math.pow(0.5, b.dots));
+      let tup = 0;
+      if (b.tup){
+        ticks = ticks * b.tup[1] / b.tup[0];
+        if (b.tup[0] * 2 === b.tup[1] * 3) tup = 3; else report.tuplets++;
+      }
+      // Threeline writes nothing shorter than a 16th: a run of 32nds becomes 16ths,
+      // each taking the first note that falls in it
+      if (b.value > 16){
+        if (owed >= ticks - 0.5){ owed -= ticks; report.merged++; continue; }
+        owed = Math.max(0, 240 - ticks);
+      } else owed = 0;
+      const dur = GP_DUR[Math.min(16, b.value)];
+      const n = { dur, dots: b.value > 16 ? 0 : Math.min(2, b.dots), tup, rest: b.rest };
+      if (!b.rest){
+        const ns = b.notes.filter(x => x.string >= 0 && x.string < tun.length).sort((a, c) => a.string - c.string);
+        if (!ns.length){ n.rest = true; report.offNeck += b.notes.length; }
+        else {
+          for (const x of ns){
+            if (x.tieDest && lastFret.has(x.string)) x.fret = lastFret.get(x.string);
+            lastFret.set(x.string, x.fret);
+          }
+          n.string = ns[0].string; n.fret = ns[0].fret;
+          if (ns.length > 1) n.stack = ns.slice(1).map(x => ({ string: x.string, fret: x.fret }));
+          if (ns.every(x => x.dead)) n.dead = true;
+          if (ns.some(x => x.accent)) n.accent = true;
+          if (ns.some(x => x.stac)) n.stac = true;
+          if (ns.some(x => x.hopo)) n.link = "legato";
+          else if (ns.some(x => x.slide)) n.link = "slide";
+          if (b.slap) n.expr = "T"; else if (b.pop) n.expr = "P";
+          // a tie is kept on the note it comes from, in Threeline
+          if (ns[0].tieDest && prevNote && !prevNote.rest) prevNote.tie = true;
+          report.notes += ns.length;
+        }
+      }
+      if (b.chord) n.chord = b.chord;
+      notes.push(n);
+      prevNote = n;
+    }
+    // The bar has to add up for the bar lines to fall where they should: one
+    // that runs over (a tuplet Threeline cannot write) loses its last notes,
+    // one that runs short (an empty bar) is filled out with rests. A pickup is
+    // filled in front, so its notes still lead into the next bar.
+    const len = list => list.reduce((a, x) => a + noteBeats(newNote(x)) * 960, 0);
+    if (len(notes) > want + 1){ report.fitted++; while (notes.length && len(notes) > want + 1) notes.pop(); }
+    const gap = want - len(notes);
+    if (gap > 1 && bar.pickup && notes.length){ report.pickup = true; notes.unshift(...restsFor(gap)); }
+    else if (gap > 1){ if (notes.length) report.fitted++; notes.push(...restsFor(gap)); }
+    if (!notes.length) notes.push(...restsFor(want));
+    // what belongs to the bar goes on its first note
+    const first = notes[0];
+    if (bar.repStart) first.repStart = true;
+    if (bar.repEnd){ first.repEnd = true; first.repTimes = bar.repEnd; }
+    if (bar.ending) first.ending = bar.ending;
+    const sig = bar.num + "/" + bar.den;
+    if (prevSig !== null && sig !== prevSig) first.sig = { beats: bar.num, unit: bar.den };
+    prevSig = sig;
+    sec.notes.push(...notes);
+  });
+
+  const b0 = score.bars[0] || { num: 4, den: 4, key: 0 };
+  const fifths = Math.max(-7, Math.min(7, b0.key | 0));
+  return {
+    song: { version: 1, title: score.title || name.replace(/\.[^.]+$/, ""), artist: score.artist || "",
+            timeSig: { beats: b0.num, unit: b0.den }, key: (KEYS.find(k => k.fifths === fifths) || { id: "C" }).id,
+            tuning: tun.slice(), tempo: Math.max(30, Math.min(300, score.tempo || 120)), sections },
+    report
+  };
+}
+
+// Which track is the bass? One that says so, or one tuned down where a bass
+// is. If that leaves exactly one, it is taken without asking.
+function gpBassTracks(score){
+  const strung = score.tracks.map((t, i) => ({ t, i })).filter(x => !x.t.drums && x.t.tuning.length >= 2);
+  // (a 7- or 8-string guitar reaches down to B1 or F♯1 too, but has more strings than a bass)
+  const bassy = strung.filter(x => /bass/i.test(x.t.name) || /bass/i.test(x.t.type || "")
+                                || (Math.min(...x.t.tuning) <= 31 && x.t.tuning.length <= 6));
+  return { strung, bassy };
+}
+function gpChooseTrack(list, fileName){
+  return new Promise(resolve => {
+    const dlg = document.createElement("div");
+    dlg.className = "pldlg";
+    dlg.innerHTML = `<div class="plbox" role="dialog" aria-label="Choose a track">
+      <div class="plhead"><b style="flex:1">Which track of ${esc(fileName)} is the bass part?</b>
+        <button class="btn" data-x>Cancel</button></div>
+      <div class="pllist">${list.map((x, k) => `<div class="plrow"><button class="plgo" data-k="${k}">${esc(x.t.name || "Track " + (x.i + 1))}<small>${
+        x.t.tuning.length}-string · ${x.t.notes} notes${x.bassy ? " · looks like a bass" : ""}</small></button></div>`).join("")}</div>
+    </div>`;
+    const done = v => { dlg.remove(); document.removeEventListener("keydown", esc_, true); resolve(v); };
+    const esc_ = e => { if (e.key === "Escape"){ e.preventDefault(); e.stopImmediatePropagation(); done(null); } };
+    dlg.addEventListener("click", e => {
+      const b = e.target.closest("[data-k]");
+      if (b) done(list[+b.dataset.k].i);
+      else if (e.target.closest("[data-x]") || e.target === dlg) done(null);
+    });
+    document.addEventListener("keydown", esc_, true);
+    document.body.appendChild(dlg);
+  });
+}
+
+async function readGpScore(bytes){
+  const head = String.fromCharCode(...bytes.subarray(0, 4));
+  if (head === "BCFZ" || head === "BCFS")
+    throw new Error("it is a Guitar Pro 6 file (.gpx), which Threeline cannot read. Open it in Guitar Pro, MuseScore or TuxGuitar and save it as .gp or .gp5");
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b){
+    const x = await unzipEntry(bytes, "Content/score.gpif");
+    if (!x) throw new Error("there is no score inside it");
+    return readGpif(new TextDecoder().decode(x));
+  }
+  return readGp345(bytes);
+}
+
+async function importGp(bytes, name){
+  let score;
+  try { score = await readGpScore(bytes); }
+  catch (err){ alert("Could not read " + name + ":\n" + (err && err.message ? err.message : err)); return; }
+  const { strung, bassy } = gpBassTracks(score);
+  if (!strung.length){ alert(name + " has no track with strings to take a bass part from."); return; }
+  let ti;
+  if (bassy.length === 1) ti = bassy[0].i;
+  else {
+    const list = (bassy.length ? bassy : strung).map(x => ({ ...x, bassy: bassy.includes(x) }));
+    // with no bass at all, every stringed track is offered: a guitar part can be read on a bass
+    if (bassy.length) for (const x of strung) if (!bassy.includes(x)) list.push({ ...x, bassy: false });
+    ti = await gpChooseTrack(list, name);
+    if (ti === null) return;
+  }
+  let read;
+  try { read = songFromGp(score, ti, name); }
+  catch (err){ alert("Could not turn " + name + " into a part:\n" + (err && err.message ? err.message : err)); return; }
+
+  pushUndo();
+  const stack = undoStack.slice();   // importing over your work has to be undoable
+  loadSong(read.song);
+  undoStack = stack;
+  fileHandle = null; fileName = ""; savedText = null; savedAt = null;
+  markClean(null);
+  rememberHandle(null);
+  updateFileState();
+
+  const tr = score.tracks[ti], r = read.report;
+  const bits = [`the ${tr.name ? "“" + tr.name + "” " : ""}track, ${tr.tuning.length}-string: ` + r.notes + (r.notes === 1 ? " note" : " notes")];
+  if (r.merged) bits.push(r.merged + " notes shorter than a 16th folded into 16ths");
+  if (r.tuplets) bits.push(r.tuplets + " notes in tuplets other than triplets written as plain notes");
+  if (r.pickup) bits.push("the pickup written as a full first bar, rests before it");
+  if (r.fitted) bits.push(r.fitted + (r.fitted === 1 ? " bar" : " bars") + " evened out to add up");
+  if (r.offNeck) bits.push(r.offNeck + " notes on strings this part does not have left out");
+  say("Imported " + name + " (" + score.format + ") — " + bits.join(", ")
+      + ". Strings and frets are as written in the file. Save puts it in a new .json.");
 }
 
 const isIrealText = t => /irealb(?:ook)?:\/\//.test(t || "");
