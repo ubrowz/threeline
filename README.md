@@ -13,6 +13,12 @@ The two files that get served:
 The editor is self-contained and works offline. Transcriptions are saved as
 plain `.json` on your own machine; nothing is uploaded anywhere.
 
+Besides its own `.json` it opens MIDI files, iReal Pro charts and Guitar Pro
+files (`.gp` from Guitar Pro 7 and 8, and `.gp5`, `.gp4`, `.gp3`) as a draft to
+start from. From a Guitar Pro file it takes the bass track with its strings,
+frets and tuning, rhythm, techniques, repeats, sections and chords. Guitar Pro 6
+(`.gpx`) is not read; save it as `.gp` or `.gp5` first.
+
 ## Working on it
 
 `bass-notation.html` is the editor and is edited directly — it has no build step
