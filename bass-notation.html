@@ -485,8 +485,8 @@
     <button class="btn" id="btnEdit" title="Editing — every click on the staff can move a note. Hit Practice to lock the music. (⇧P)">Editing</button>
     <span class="sep"></span>
     <button class="btn" id="btnPractice" title="Lock the music so it cannot be changed by accident while you play along. Moving about, choosing what to loop and playing all still work. (⇧P)">Practice</button>
-    <button class="btn" id="btnFull" title="Hide the editor and show only the music, large enough to read from a stand (f)">Full screen</button>
-    <button class="btn" id="btnList" title="The songs for a gig, in order: pick the next one (l in Practice and full screen)">Playlist</button>
+    <button class="btn" id="btnFull" title="Perform: hide the editor and show only the music, full screen and large enough to read from a stand (f)">Perform</button>
+    <button class="btn" id="btnList" title="The songs for a gig, in order: pick the next one (l in Practice and Perform)">Playlist</button>
     <button class="btn" id="btnPlay" title="Play from the selected note, or play the selection (⌘↵)">Play</button>
     <button class="btn" id="btnLoop" title="Repeat what you are playing until you stop (⌘L)">Loop</button>
     <select class="btn" id="fRateHidden" hidden>
@@ -766,14 +766,14 @@
           <div><kbd>⌘↵</kbd></div><div>play / stop</div>
           <div><kbd>⌘L</kbd></div><div>loop what you play</div>
           <div><kbd>⌘B</kbd></div><div>click on the beat</div>
-          <div><kbd>f</kbd></div><div>full screen, for reading off a stand</div>
-          <div><kbd>c</kbd></div><div>in full screen: one column or two</div>
-          <div><kbd>s</kbd></div><div>in full screen: scroll the page at the tempo</div>
-          <div><kbd>a</kbd></div><div>in full screen: Stay on — keep the screen on, or let it sleep</div>
-          <div><kbd>n</kbd></div><div>in full screen: the next song in the playlist</div>
-          <div><kbd>l</kbd></div><div>in Practice and full screen: the playlist — ↑ ↓ to choose, ↵ to open</div>
-          <div><kbd>↓</kbd><kbd>↑</kbd></div><div>in full screen: half a page on or back — a page-turn pedal</div>
-          <div><kbd>pgdn</kbd> <kbd>pgup</kbd></div><div>in full screen and Practice: half a page down / up — also <kbd>↓</kbd> <kbd>↑</kbd>. A Bluetooth page-turn pedal works if set to send these keys (not ← →, which move between notes)</div>
+          <div><kbd>f</kbd></div><div>Perform: full screen, for reading off a stand</div>
+          <div><kbd>c</kbd></div><div>in Perform: one column or two</div>
+          <div><kbd>s</kbd></div><div>in Perform: scroll the page at the tempo</div>
+          <div><kbd>a</kbd></div><div>in Perform: Stay on — keep the screen on, or let it sleep</div>
+          <div><kbd>n</kbd></div><div>in Perform: the next song in the playlist</div>
+          <div><kbd>l</kbd></div><div>in Practice and Perform: the playlist — ↑ ↓ to choose, ↵ to open</div>
+          <div><kbd>↓</kbd><kbd>↑</kbd></div><div>in Perform: half a page on or back — a page-turn pedal</div>
+          <div><kbd>pgdn</kbd> <kbd>pgup</kbd></div><div>in Perform and Practice: half a page down / up — also <kbd>↓</kbd> <kbd>↑</kbd>. A Bluetooth page-turn pedal works if set to send these keys (not ← →, which move between notes)</div>
           <div><kbd>⇧P</kbd></div><div>practice mode — lock the music</div>
           <div><kbd>+</kbd><kbd>−</kbd></div><div>in practice: zoom, 5% at a time</div>
           <div><kbd>esc</kbd></div><div>stop playing</div>
@@ -6165,8 +6165,8 @@ function updateAwakeBtn(){
   b.disabled = !can;
   b.classList.toggle("on", can && keepAwake);
   b.title = !can ? "This browser can't keep the screen on — set the screen-off time in the system settings"
-          : keepAwake ? "The screen stays on while in full screen. Click to let it sleep as usual (a)"
-          : "The screen may dim or lock as usual. Click to keep it on while in full screen (a)";
+          : keepAwake ? "The screen stays on while in Perform. Click to let it sleep as usual (a)"
+          : "The screen may dim or lock as usual. Click to keep it on while in Perform (a)";
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) holdAwake(); });
 
