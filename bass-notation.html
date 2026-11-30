@@ -226,10 +226,12 @@
   .muted{color:var(--ink-2);font-size:12px}
   /* Tab from a picture — see readPicture() */
   .picdrop{ border:1.5px dashed var(--line); border-radius:8px; padding:12px 10px; text-align:center;
-            color:var(--ink-2); font-size:12.5px; cursor:text; caret-color:transparent; outline:none;
+            color:var(--ink-2); font-size:12.5px; cursor:pointer; background:none; width:100%; font:inherit;
             min-height:44px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px }
-  .picdrop:focus, .picdrop.over{ border-color:var(--accent); background:var(--accent-soft) }
-  .picdrop img{ max-width:100%; max-height:120px; border-radius:4px; background:#fff; pointer-events:none }
+  .picdrop:focus-visible, .picdrop.over{ border-color:var(--accent); background:var(--accent-soft); outline:none }
+  .picbox{ width:min(560px, 100%) }
+  .picbody{ padding:12px 14px 14px; overflow:auto }
+  .picdrop img{ max-width:100%; max-height:min(300px, 40vh); border-radius:4px; background:#fff; pointer-events:none }
   .picbusy{ display:flex; align-items:center; gap:8px; margin-top:8px; font-size:12.5px }
   .picbusy::before{ content:""; width:13px; height:13px; border-radius:50%; flex:none;
                     border:2px solid var(--line); border-top-color:var(--accent); animation:picspin .8s linear infinite }
@@ -635,24 +637,6 @@
         <div class="muted" style="margin-top:6px">A bar per line, or per <b>|</b>. Several chords in one bar split it between them. <b>[Name]</b> starts a section. The bars arrive empty — type frets over the rests afterwards.</div>
       </div>
 
-      <div class="card card--edit" id="picCard">
-        <h3>Tab from a picture</h3>
-        <div class="picdrop" id="picDrop" contenteditable="true" spellcheck="false" role="button" aria-label="Paste or drop a picture of bass tab"
-             title="Click here and paste a screenshot (⌘V), or drop a picture on it"></div>
-        <input type="file" id="picFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-        <div class="grid" style="margin-top:8px">
-          <button class="btn" id="btnPicChoose" title="Pick a screenshot or photo of bass tab">Choose…</button>
-          <button class="btn" id="btnPicClear" title="Put this picture away">Clear</button>
-        </div>
-        <input class="fld" id="picHint" style="margin-top:8px;width:100%" placeholder="a note for Claude — optional"
-               title="Anything the picture does not show: “starts on beat 3”, “5-string, low B”, “12/8”">
-        <div id="picKeyRow"></div>
-        <button class="btn primary" id="btnPicRead" style="width:100%;margin-top:8px"
-                title="Send the picture to Claude to read, and add what it reads as new bars">Read it</button>
-        <div class="picbusy" id="picBusy" hidden><span style="flex:1" id="picBusyText">Claude is reading it</span><button class="btn" id="btnPicStop">Stop</button></div>
-        <div class="muted" style="margin-top:7px">Claude reads the frets and the rhythm and adds them as new bars after this section — or in place of an empty song. It is a draft: check it against the picture. This is the one thing in Threeline that goes online: the picture goes to Anthropic, on your own API key, and only when you press Read it.</div>
-      </div>
-
       <div class="card card--edit">
         <h3>Note</h3>
         <div class="row"><label>Type</label>
@@ -893,6 +877,24 @@
   <div class="popmenu" id="exportMenu" hidden>
     <button type="button" data-export="midi">MIDI file — pitch &amp; rhythm</button>
     <button type="button" data-export="ireal">iReal Pro chart — the chords</button>
+  </div>
+
+  <div class="pldlg" id="picDlg" hidden>
+    <div class="plbox picbox" role="dialog" aria-modal="true" aria-labelledby="picTitle">
+      <div class="plhead"><b style="flex:1" id="picTitle">Tab from a picture</b>
+        <button class="btn" id="btnPicClose" title="Put the picture away (Esc)">Close</button></div>
+      <div class="picbody">
+        <button type="button" class="picdrop" id="picDrop" title="Choose a different picture — or paste one (⌘V), or drop one here"></button>
+        <input type="file" id="picFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        <input class="fld" id="picHint" style="margin-top:10px;width:100%" placeholder="a note for Claude — optional"
+               title="Anything the picture does not show: “starts on beat 3”, “5-string, low B”, “12/8”">
+        <div id="picKeyRow"></div>
+        <button class="btn primary" id="btnPicRead" style="width:100%;margin-top:10px"
+                title="Send the picture to Claude to read, and add what it reads as new bars">Read it</button>
+        <div class="picbusy" id="picBusy" hidden><span style="flex:1" id="picBusyText">Claude is reading it</span><button class="btn" id="btnPicStop">Stop</button></div>
+        <div class="muted" style="margin-top:9px">Claude reads the frets and the rhythm and adds them as new bars after the section you are in — or in place of an empty song. It is a draft: check it against the picture. This is the one thing in Threeline that goes online: the picture goes to Anthropic, on your own API key, and only when you press Read it.</div>
+      </div>
+    </div>
   </div>
 
   <div class="pldlg" id="plDlg" hidden>
@@ -7765,7 +7767,7 @@ document.addEventListener("keydown", e => {
     if (c === "a"){ e.preventDefault(); selectSection(); return; }
     if (c === "c"){ e.preventDefault(); copySelection(); return; }
     if (c === "x"){ e.preventDefault(); cutSelection(); return; }
-    if (c === "v"){ e.preventDefault(); pasteClipboard(); return; }
+    if (c === "v"){ pasteNotesSoon(); return; }        // the paste event decides: notes, or a picture
   }
   if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "s"){
     e.preventDefault();
@@ -9628,8 +9630,8 @@ function picRender(){
   const drop = $("#picDrop");
   if (!drop) return;
   drop.innerHTML = pic
-    ? `<img src="${pic.url}" alt="">`
-    : `<span>Click here and paste a screenshot (⌘V),<br>or drop a picture of bass tab</span>`;
+    ? `<img src="${pic.url}" alt="The picture to read"><span>Choose another…</span>`
+    : `<span>Choose a picture of bass tab,<br>or paste one (⌘V) or drop it here</span>`;
   const key = picKeyGet();
   $("#picKeyRow").innerHTML = key
     ? `<div class="row" style="margin-top:8px"><label>API key</label>
@@ -9639,7 +9641,6 @@ function picRender(){
          <input class="fld" id="picKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"
                 title="Your Anthropic API key, from platform.claude.com. Kept in this browser only; each picture is billed to it." style="flex:1"></div>
        <div class="muted" style="margin-top:4px">From <b>platform.claude.com</b> → API keys. It stays in this browser; each picture costs roughly 5–20 cents on your API account.</div>`;
-  $("#btnPicClear").disabled = !pic;
   $("#btnPicRead").disabled = !!picAbort;
   $("#picBusy").hidden = !picAbort;
 }
@@ -9673,14 +9674,34 @@ function picFromBlob(blob, name){
 }
 
 async function setPicture(blob, name){
+  if (musicLocked()){ alert("Switch to Edit to read a picture into the song."); return; }
+  if (picAbort) return;                          // one at a time: Stop the running read first
   try {
     const p = await picFromBlob(blob, name || "picture");
     if (pic) URL.revokeObjectURL(pic.url);
     pic = p;
   } catch (err){ alert("Could not use that picture: " + err.message); return; }
   picRender();
-  const card = $("#picCard");
-  if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  picOpen();
+}
+
+// The picture window: it opens when a picture arrives — from Open, a paste or a
+// drop — and closes when what Claude read is in, or when it is put away.
+function picOpen(){
+  const dlg = $("#picDlg");
+  if (!dlg.hidden) return;
+  dlg.hidden = false;
+  const k = $("#picKey");
+  (k || $("#btnPicRead")).focus();
+}
+function picClose(){
+  const run = picAbort;
+  picAbort = null;
+  if (run) run.abort();
+  if (pic) URL.revokeObjectURL(pic.url);
+  pic = null;
+  $("#picDlg").hidden = true;
+  picRender();
 }
 
 const PIC_SYSTEM = `You read bass guitar tablature from a picture — a screenshot from a tab site such as Songsterr, a page of a book, a photo — and write down exactly what is notated, bar by bar and beat by beat, for import into a transcription editor.
@@ -9939,6 +9960,7 @@ async function picRead(){
   let got;
   try { got = importPicture(r); }
   catch (err){ alert("Could not use what came back:\n" + (err && err.message ? err.message : err)); return; }
+  picClose();
   const rp = got.report;
   const bits = [got.bars + (got.bars === 1 ? " bar" : " bars") + ", " + rp.notes + (rp.notes === 1 ? " note" : " notes")
                 + (got.fresh ? " — a new song" : " — added after the section you were in")];
@@ -9962,23 +9984,50 @@ $("#btnPicStop").addEventListener("click", () => {
   if (run) run.abort();
 });
 function picProgress(text){ const el = $("#picBusyText"); if (el) el.textContent = "Claude is reading it — " + text; }
-$("#btnPicChoose").addEventListener("click", () => $("#picFile").click());
-$("#btnPicClear").addEventListener("click", () => { if (pic) URL.revokeObjectURL(pic.url); pic = null; picRender(); });
+$("#btnPicClose").addEventListener("click", picClose);
+$("#picDlg").addEventListener("click", e => { if (e.target === e.currentTarget && !picAbort) picClose(); });
 $("#picFile").addEventListener("change", e => { const f = e.target.files[0]; if (f) setPicture(f, f.name); e.target.value = ""; });
 $("#picKeyRow").addEventListener("click", e => {
   if (e.target.closest("#btnPicForget") && confirm("Remove the API key from this browser?")) picKeySet("");
 });
 $("#picKeyRow").addEventListener("change", e => { if (e.target.id === "picKey" && e.target.value.trim()) picKeySet(e.target.value.trim()); });
-// The drop zone is editable only so that it can take a paste; nothing typed lands in it.
-const picDrop = $("#picDrop");
-picDrop.addEventListener("beforeinput", e => e.preventDefault());
-picDrop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); $("#picFile").click(); } });
-picDrop.addEventListener("paste", e => {
-  e.preventDefault();
-  const f = [...(e.clipboardData ? e.clipboardData.files : [])].find(x => /^image\//.test(x.type));
-  if (f) setPicture(f, "pasted picture");
-  else alert("There is no picture on the clipboard. Take a screenshot to the clipboard (⌃⇧⌘4 on a Mac), then paste it here.");
+$("#picKeyRow").addEventListener("keydown", e => {
+  if (e.target.id === "picKey" && e.key === "Enter" && e.target.value.trim()){ picKeySet(e.target.value.trim()); picRead(); }
 });
+$("#picHint").addEventListener("keydown", e => { if (e.key === "Enter" && !picAbort) picRead(); });
+const picDrop = $("#picDrop");
+picDrop.addEventListener("click", () => { if (!picAbort) $("#picFile").click(); });
+// While the window is open the editor behind it hears no keys; Esc puts it away.
+window.addEventListener("keydown", e => {
+  const dlg = $("#picDlg");
+  if (dlg.hidden) return;
+  if (e.key === "Escape"){ e.preventDefault(); e.stopImmediatePropagation(); picClose(); return; }
+  if (!dlg.contains(e.target)) e.stopImmediatePropagation();
+}, true);
+$("#picDlg").addEventListener("keydown", e => e.stopPropagation());   // its own fields and buttons work as usual
+
+// ⌘V: a picture on the clipboard opens the picture window; anything else is
+// the notes you copied, as before. Which one it is shows only in the paste
+// event, so the key handler leaves the note paste to happen here (or a moment
+// later, should a browser send no paste event at all).
+let notePasteDue = false;
+function pasteNotesSoon(){
+  notePasteDue = true;
+  setTimeout(() => { if (notePasteDue){ notePasteDue = false; pasteClipboard(); } }, 60);
+}
+document.addEventListener("paste", e => {
+  const dt = e.clipboardData;
+  const f = dt && [...dt.files].find(x => /^image\//.test(x.type));
+  const typing = inField(e.target) && !$("#picDlg").contains(e.target);
+  if (f && !(typing && dt.getData("text/plain")) && !musicLocked()){
+    e.preventDefault();
+    notePasteDue = false;
+    setPicture(f, "pasted picture");
+    return;
+  }
+  if (notePasteDue){ e.preventDefault(); notePasteDue = false; pasteClipboard(); }
+});
+
 const picFileOf = dt => dt && [...dt.items || []].some(it => it.kind === "file" && /^image\//.test(it.type));
 window.addEventListener("dragover", e => {
   if (!picFileOf(e.dataTransfer)) return;
@@ -9991,7 +10040,6 @@ window.addEventListener("drop", e => {
   picDrop.classList.remove("over");
   if (!f) return;
   e.preventDefault();
-  if (musicLocked()){ alert("Switch to Edit to read a picture into the song."); return; }
   setPicture(f, f.name);
 });
 picRender();
