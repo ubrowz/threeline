@@ -1,7 +1,8 @@
 # Threeline
 
-A bass transcription editor built on three rows: how long the note is, where it
-sits on the neck, and what it is called.
+A bass transcription editor: staff and tab one above the other, with the note
+names underneath if you want them — what to play, where to play it, and what it
+is called. (It started as three rows on paper, hence the name.)
 
 **→ https://ubrowz.github.io/threeline/**
 

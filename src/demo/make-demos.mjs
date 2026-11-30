@@ -85,7 +85,7 @@ const CLIP = `
 `;
 
 // The opening of Bach's Bourrée (Cello Suite No. 3, BWV 1009), up an octave for
-// the bass — eight bars, captured both as tab and as the standard-notation view.
+// the bass — eight bars, in Staff + TAB as the editor shows it.
 const BOURREE = `
   const n = newNote, sec = newSection("Bourrée");
   sec.notes = [
@@ -236,7 +236,8 @@ for (let i = 0; ; i++) {
 }
 
 const out = await evaluate(`(() => {
-  notation = "tab";        // the page shows the three rows, which the editor no longer offers
+  // Staff + TAB, the editor's own view; the playable example with the note names under the tab
+  notation = "stafftabn";
   ${PLAYER_BAR}
   cursor = {sec:0, i:-1}; selAnchor = null;
   render();
@@ -257,6 +258,7 @@ const out = await evaluate(`(() => {
              octaves:"off", sections:[newSection("")] };
     entry = {dur:"q", dots:0, string:1};
     cursor = {sec:0, i:-1}; selAnchor = null;
+    notation = "stafftab";
     applySketch(${JSON.stringify(SKETCH)});
     cursor = {sec:0, i:-1};
     render();
@@ -274,9 +276,9 @@ const out = await evaluate(`(() => {
   render();
   const filled = document.querySelector(".system svg").outerHTML;
 
-  // The Bourrée, once as tab and once as the standard-notation Practice view.
-  // The play plan is the same either way — it is timing and pitch, not layout.
+  // The Bourrée in Staff + TAB.
   const bourree = () => {
+    notation = "stafftab";
     ${BOURREE}
     cursor = {sec:0, i:-1}; selAnchor = null;
     render();
@@ -289,11 +291,6 @@ const out = await evaluate(`(() => {
   const bourreeTab = systems();
   const bp = buildPlan(0, timeline().length - 1);
 
-  bourree();
-  setPractice(true); setNotation("standard");
-  const bourreeStd = systems();
-  setPractice(false); notation = "tab";
-
   const bourreePlan = {
     events: bp.events.map(e => ({
       t:+e.t.toFixed(4), d:+e.dur.toFixed(4), m:e.midi,
@@ -303,8 +300,9 @@ const out = await evaluate(`(() => {
     total: +bp.total.toFixed(4)
   };
 
-  // The promo clip: a single two-bar groove, tab only, with its play plan.
-  const clip = () => { ${CLIP} cursor = {sec:0, i:-1}; selAnchor = null; render(); };
+  // The promo clip (clip.html): a single two-bar groove in the three rows it was
+  // designed around — the one place the old view is still drawn — with its play plan.
+  const clip = () => { notation = "tab"; ${CLIP} cursor = {sec:0, i:-1}; selAnchor = null; render(); };
   clip();
   const clipSvg = systems();
   const cp = buildPlan(0, timeline().length - 1);
@@ -317,7 +315,7 @@ const out = await evaluate(`(() => {
     total: +cp.total.toFixed(4)
   };
 
-  return { player, chart, filled, bourreeTab, bourreeStd, bourreePlan,
+  return { player, chart, filled, bourreeTab, bourreePlan,
            clipSvg, clipPlan, bars: splitMeasures(notes).length };
 })()`);
 
@@ -328,7 +326,6 @@ writeFileSync(join(HERE, "player.json"), JSON.stringify({
 writeFileSync(join(HERE, "sketch-chart.svg"), out.chart);
 writeFileSync(join(HERE, "sketch-filled.svg"), out.filled);
 writeFileSync(join(HERE, "bourree-tab.svg"), out.bourreeTab);
-writeFileSync(join(HERE, "bourree-std.svg"), out.bourreeStd);
 writeFileSync(join(HERE, "bourree.json"), JSON.stringify(out.bourreePlan, null, 1));
 writeFileSync(join(HERE, "clip-groove.svg"), out.clipSvg);
 writeFileSync(join(HERE, "clip-groove.json"), JSON.stringify(out.clipPlan, null, 1));
