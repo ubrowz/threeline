@@ -268,6 +268,13 @@
   .tulevel{ height:5px; border-radius:3px; background:var(--panel-2); overflow:hidden; margin-top:6px }
   .tulevel div{ height:100%; width:0; background:#1f9d55; transition:width .06s linear }
   .tulevel div.hot{ background:#d04a2f }
+  .tuenter{ margin-top:12px; padding:9px 10px; border:1px solid var(--line); border-radius:9px }
+  .tuner.entering .tuenter{ border-color:#d04a2f; background:rgba(208,74,47,.06) }
+  .tuenterrow{ display:flex; align-items:center; gap:7px; cursor:pointer; font-size:13.5px }
+  .tuenterrow input{ margin:0 }
+  .tuner.entering .tuenterrow b::after{ content:" ●"; color:#d04a2f }
+  .tuentered{ font-size:12.5px; margin-top:3px; font-variant-numeric:tabular-nums }
+  .tuentered:empty{ display:none }
   @media print{ .tuner{ display:none !important } }       /* display:flex above would otherwise beat the hidden attribute */
   #saveState{white-space:nowrap;font-variant-numeric:tabular-nums}
   #saveState.dirty{color:#9a6b12;font-weight:600}
@@ -537,7 +544,7 @@
     <button class="btn" id="btnList" title="The songs for a gig, in order: pick the next one (l in Practice and Perform)">Playlist</button>
     <button class="btn" id="btnPlay" title="Play from the selected note, or play the selection (⌘↵)">Play</button>
     <button class="btn" id="btnLoop" title="Repeat what you are playing until you stop (⌘L)">Loop</button>
-    <button class="btn" id="btnTuner" title="A tuner for the bass, through your audio interface or the microphone. Everything stays on this computer.">Tuner</button>
+    <button class="btn" id="btnTuner" title="Listen to the bass, through your audio interface or the microphone: a tuner, and in Edit, notes entered by playing them. Everything stays on this computer.">Listen</button>
     <select class="btn" id="fRateHidden" hidden>
       <option value="100">100%</option>
       <option value="90">90%</option>
@@ -912,8 +919,8 @@
     <button type="button" data-export="ireal">iReal Pro chart — the chords</button>
   </div>
 
-  <div class="tuner" id="tunerPanel" hidden role="dialog" aria-label="Tuner">
-    <div class="tuhead"><b style="flex:1">Tuner</b><button class="btn" id="btnTunerClose" title="Stop listening">Close</button></div>
+  <div class="tuner" id="tunerPanel" hidden role="dialog" aria-label="Listen">
+    <div class="tuhead"><b style="flex:1">Listen</b><button class="btn" id="btnTunerClose" title="Stop listening">Close</button></div>
     <div class="tunote" id="tnNote"><span id="tnName">–</span><sub id="tnOct"></sub></div>
     <div class="tumeter" aria-hidden="true">
       <div class="tuscale"></div><div class="tuzero"></div><div class="tuneedle" id="tnNeedle"></div>
@@ -921,6 +928,11 @@
     </div>
     <div class="turead"><span id="tnCents">play a note</span><span id="tnHz"></span></div>
     <div class="tustrings" id="tnStrings"></div>
+    <div class="tuenter">
+      <label class="tuenterrow"><input type="checkbox" id="tnEnter"> <b>Enter notes by playing</b></label>
+      <div class="muted" id="tnEnterHint"></div>
+      <div class="tuentered" id="tnEntered"></div>
+    </div>
     <div class="row" style="margin-top:10px"><label>Input</label>
       <select class="fld" id="tnDev" title="Which input to listen to. With an audio interface, plug the bass into its instrument input (Hi-Z) — both of its inputs are listened to, and the one with the bass on it is used." style="flex:1;min-width:0"></select></div>
     <div class="tulevel" title="How loud the input is. Play a note: it should reach well into the bar, without staying in the red."><div id="tnLevel"></div></div>
@@ -3782,6 +3794,7 @@ function swingMark(){
 
 function render(){
   refreshMetrics();
+  if (typeof listenSync === "function" && !$("#tunerPanel").hidden) listenSync();
   $("#fOct").disabled = !showNames();   // with no name row, octaves have nothing to show on
   const tf = $("#fTime");                // the metre shown is the one at the cursor
   if (tf && document.activeElement !== tf) tf.value = sigText(sigAtCursor());
@@ -10179,7 +10192,9 @@ async function tunerOpen(){
   $("#btnTuner").classList.add("on");
   $("#tnRef").value = tunerRef();
   $("#tnHear").checked = false;
+  $("#tnEnter").checked = false;
   tunerHearSync();
+  listenSync();
   tunerStrings(null);
   tunerShow(null);
   await tunerStart();
@@ -10194,10 +10209,11 @@ function tunerClose(){
 function tunerStop(){
   if (!tuner) return;
   clearInterval(tuner.timer);
-  for (const t of tuner.stream.getTracks()) t.stop();
+  if (tuner.stream) for (const t of tuner.stream.getTracks()) t.stop();
   for (const nd of tuner.nodes) try { nd.disconnect(); } catch(e){}
   tuner = null;
   tunerHearSync();
+  listenSync();
 }
 
 async function tunerStart(){
@@ -10246,6 +10262,18 @@ async function tunerStart(){
   if (ctx.state !== "running") try { await ctx.resume(); } catch(e){}
   const src = ctx.createMediaStreamSource(stream);
   const nch = Math.max(1, Math.min(2, track.getSettings().channelCount || src.channelCount || 1));
+  // The computer's own microphone played out of its own speakers howls.
+  const devLabel = ((devs.find(d => d.deviceId === cur) || devs.find(d => d.deviceId === "default") || {}).label || "");
+  const builtIn = /built-in|macbook|imac|internal|ingebouwd|interne/i.test(devLabel);
+  tunerWire(ctx, src, nch, { stream, builtIn });
+  const label = (devs.find(d => d.deviceId === cur) || {}).label || "the input";
+  msg.textContent = "Listening to " + label + (nch > 1 ? ", both channels" : "") + ".";
+  track.addEventListener("ended", () => { if (tuner && tuner.stream === stream){ tunerStop(); msg.textContent = "The input went away. Pick it again above."; } });
+}
+
+// The analysis chain for an input: per channel a low-pass into a long window
+// for the pitch, and the raw signal for the level and the attacks.
+function tunerWire(ctx, src, nch, opts){
   const nodes = [src];
   const chans = [];
   const split = ctx.createChannelSplitter(2);
@@ -10258,9 +10286,15 @@ async function tunerStart(){
     split.connect(lp, k); lp.connect(an);
     nodes.push(lp, an);
     // the level is read before the filter, so a hot input shows as hot
-    const raw = ctx.createAnalyser(); raw.fftSize = 2048;
+    const raw = ctx.createAnalyser(); raw.fftSize = 4096;
     split.connect(raw, k); nodes.push(raw);
-    chans.push({ an, raw, buf: new Float32Array(an.fftSize), rbuf: new Float32Array(raw.fftSize) });
+    // the bright click at the start of a note, which a ringing note does not have
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass"; hp.frequency.value = 1500; hp.Q.value = 0.7;
+    const hf = ctx.createAnalyser(); hf.fftSize = 4096;
+    split.connect(hp, k); hp.connect(hf); nodes.push(hp, hf);
+    chans.push({ an, raw, hf, buf: new Float32Array(an.fftSize), rbuf: new Float32Array(raw.fftSize),
+                 hbuf: new Float32Array(hf.fftSize) });
   }
   // Hearing it: each channel through its own gain, only the one with the bass
   // on it open, then one volume for the lot. Mono, so it is in both ears.
@@ -10275,15 +10309,12 @@ async function tunerStart(){
     nodes.push(g);
     chans[k].mon = g;
   }
-  // The computer's own microphone played out of its own speakers howls.
-  const devLabel = ((devs.find(d => d.deviceId === cur) || devs.find(d => d.deviceId === "default") || {}).label || "");
-  const builtIn = /built-in|macbook|imac|internal|ingebouwd|interne/i.test(devLabel);
-  tuner = { stream, ctx, nodes, chans, hist: [], lastAt: 0, timer: 0, mon, builtIn, live: 0 };
+  tuner = { stream: opts.stream || null, builtIn: !!opts.builtIn, ctx, nodes, chans, mon,
+            hist: [], lastAt: 0, timer: 0, live: 0,
+            ent: { phase: "idle", at: 0, reads: [], held: null, lastOnset: 0, legato: [] } };
   tunerHearSync();
-  tuner.timer = setInterval(tunerTick, 45);
-  const label = (devs.find(d => d.deviceId === cur) || {}).label || "the input";
-  msg.textContent = "Listening to " + label + (nch > 1 ? ", both channels" : "") + ".";
-  track.addEventListener("ended", () => { if (tuner && tuner.stream === stream){ tunerStop(); msg.textContent = "The input went away. Pick it again above."; } });
+  listenSync();
+  tuner.timer = setInterval(tunerTick, 20);
 }
 
 function tunerTick(){
@@ -10313,12 +10344,13 @@ function tunerTick(){
   lv.classList.toggle("hot", peak > 0.89);
 
   let got = null;
+  if (best) best.an.getFloatTimeDomainData(best.buf);
   if (best && bestRms > 0.002){
-    best.an.getFloatTimeDomainData(best.buf);
     const p = detectPitch(best.buf, st.ctx.sampleRate);
     if (p && p.clarity > 0.8 && p.hz > 26 && p.hz < 1100) got = p.hz;
   }
   const now = performance.now();
+  if (best) listenStep(st, best, bestRms > 0.002 ? got : null, now);
   if (got){
     // a short median rides over the odd stray reading; a jump of more than a
     // semitone starts afresh, so a new note is shown at once
@@ -10392,6 +10424,124 @@ function tunerHearSync(){
 $("#tnHear").addEventListener("change", tunerHearSync);
 $("#tnVol").addEventListener("input", e => { localStorage.setItem(TUNER_VOL_KEY, e.target.value); tunerHearSync(); });
 
+/* ---- Playing notes in ------------------------------------------------------
+
+   With "Enter notes" on, each note played goes in at the cursor, the way a
+   typed one does, and the cursor moves on. What is listened for:
+
+   - an attack: the level jumping to well over what it was a moment ago. The
+     pitch is then read from the newest 85 ms only, once the old note's tail
+     has left it, and taken when two readings in a row agree.
+   - a new pitch with no attack — a hammer-on, a pull-off — once it has held
+     steady for a few readings, so a slide does not leave a trail of notes.
+
+   The spot on the neck is chosen the way a typed note name's is: near where
+   the hand has been. The length is the slot's own, or the current one past the
+   end; lengths are put right afterwards. */
+
+const LISTEN_GATE = 0.006;           // RMS below which nothing counts as played
+let listenOn = false;
+
+function listenStep(st, ch, steady, now){
+  const e = st.ent;
+  // Each snapshot is four blocks of ~21 ms. An attack shows as the newest two
+  // against the oldest two — looked at within one snapshot, so a click a few
+  // milliseconds long cannot fall between two looks.
+  ch.hf.getFloatTimeDomainData(ch.hbuf);
+  const blocks = b => {
+    const q = b.length >> 2, out = [];
+    for (let k = 0; k < 4; k++){ let sum = 0; for (let i = k * q; i < (k + 1) * q; i++) sum += b[i] * b[i]; out.push(Math.sqrt(sum / q)); }
+    return out;
+  };
+  const L = blocks(ch.rbuf), H = blocks(ch.hbuf);
+  const lvl = L[3];
+  const lvlNow = Math.max(L[2], L[3]), lvlBefore = Math.min(L[0], L[1]);
+  const hiNow = Math.max(H[2], H[3]), hiBefore = Math.min(H[0], H[1]);
+  const fresh = now - e.lastOnset < 90;          // the same attack is still in view
+  if (!listenOn || !listenCanEnter()){ e.phase = "idle"; return; }
+
+  // An attack: the level jumps, or — over a note still ringing — the bright
+  // click of the new one does while the level at least rises.
+  const attack = lvlNow > LISTEN_GATE && !fresh && (
+    lvlNow > 2 * lvlBefore + 0.002 ||
+    (lvlNow > 1.15 * lvlBefore && hiNow > 3 * hiBefore + 0.0004));
+  if (attack){
+    e.phase = "wait"; e.at = now; e.reads = []; e.lastOnset = now; e.legato = [];
+  }
+  const short = () => {
+    const p = detectPitch(ch.buf.subarray(ch.buf.length - 4096), st.ctx.sampleRate);
+    return p && p.clarity > 0.75 && p.hz > 26 && p.hz < 1100 ? 69 + 12 * Math.log2(p.hz / tunerRef()) : null;
+  };
+
+  if (e.phase === "wait"){
+    if (now - e.at > 450){ e.phase = e.held === null ? "idle" : "hold"; return; }
+    if (now - e.at < 35) return;
+    const m = short();
+    if (m === null) return;
+    // the window still holds some of the note before: its pitch counts only once that has gone
+    if (e.held !== null && Math.abs(m - e.held) < 0.5 && now - e.at < 75) return;
+    e.reads.push(m);
+    const n = e.reads.length;
+    if (n >= 2 && Math.abs(e.reads[n - 1] - e.reads[n - 2]) < 0.35){
+      const midi = Math.round((e.reads[n - 1] + e.reads[n - 2]) / 2);
+      e.phase = "hold"; e.held = midi; e.legato = [];
+      listenEnter(midi);
+    }
+    return;
+  }
+  if (e.phase === "hold"){
+    if (lvl < LISTEN_GATE * 0.6){ e.phase = "idle"; e.held = null; return; }
+    // A new pitch with no attack: a hammer-on, a pull-off, the end of a slide.
+    // It has to sit on a semitone for three readings (~40 ms) — a slide on its
+    // way through is between them, and leaves nothing behind.
+    const m = short();
+    if (m === null || Math.abs(m - e.held) < 0.6){ e.legato = []; return; }
+    if (Math.abs(m - Math.round(m)) > 0.3){ e.legato = []; return; }
+    e.legato.push(m);
+    if (e.legato.length > 3) e.legato.shift();
+    if (e.legato.length === 3 && Math.max(...e.legato) - Math.min(...e.legato) < 0.25){
+      const midi = Math.round(e.legato[2]);
+      e.held = midi; e.legato = [];
+      listenEnter(midi);
+    }
+  }
+}
+
+function listenCanEnter(){ return !musicLocked() && !isRefSection(); }
+
+function listenEnter(midi){
+  if (!listenCanEnter()) return;
+  const spot = placeMidi(midi, handNow());
+  if (!spot) return;
+  pushUndo();
+  const n = ensureSlot();
+  n.rest = false; n.dead = false; n.tie = false;
+  setGrip(n, [{ string: spot.string, fret: spot.fret }]);
+  n.spell = null;
+  entry.string = n.string;
+  pendingFret = null;
+  selAnchor = null;
+  const ns = curNotes();
+  cursor.i = Math.min(cursor.i + 1, ns.length);          // on to the next slot, or past the end
+  render();
+  const shown = names().def[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
+  $("#tnEntered").textContent = `${shown} — ${tuning().length > spot.string ? "string " + names().def[((tuning()[spot.string] % 12) + 12) % 12] : ""}, fret ${spot.fret}`;
+}
+
+function listenSync(){
+  const box = $("#tnEnter");
+  const can = !!tuner && listenCanEnter();
+  box.disabled = !can;
+  if (!can && box.checked && musicLocked()){ box.checked = false; }
+  listenOn = box.checked && can;
+  $("#tunerPanel").classList.toggle("entering", listenOn);
+  $("#tnEnterHint").textContent = musicLocked() ? "Switch to Edit to enter notes by playing."
+    : isRefSection() ? "The cursor is in a repeat of another section — move to one with its own notes."
+    : listenOn ? `Each note goes in at the cursor, at the length there (${DUR_LABEL[entry.dur] || entry.dur} past the end). Set lengths afterwards; ⌘Z takes a note back.`
+    : "Play a note and it is written at the cursor.";
+}
+
+$("#tnEnter").addEventListener("change", () => { listenSync(); if (listenOn) $("#tnEntered").textContent = ""; });
 $("#btnTuner").addEventListener("click", () => $("#tunerPanel").hidden ? tunerOpen() : tunerClose());
 $("#btnTunerClose").addEventListener("click", tunerClose);
 $("#tnDev").addEventListener("change", e => {
