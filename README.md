@@ -12,7 +12,7 @@ maker, is a bass practice app with a band that plays along.
 The two files that get served:
 
 - `index.html` — the landing page
-- `bass-notation.html` — the editor itself, 977 KB
+- `bass-notation.html` — the editor itself, 978 KB
 
 The editor is self-contained and works offline. Transcriptions are saved as
 plain `.json` on your own machine; nothing is uploaded anywhere.

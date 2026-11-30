@@ -1514,10 +1514,21 @@ function transposeSong(by){
 }
 const shiftText = k => Math.abs(k) + " fret" + (Math.abs(k) === 1 ? "" : "s") + (k > 0 ? " above" : " below");
 
+// How a note is spelled when nobody chose: in a key with a signature, the way
+// the staff spells it (E♭ in B♭, D♯ in E), so the name row and the staff agree;
+// in C, the naming's own habit (Bes rather than Ais). null = that habit.
+function keyDefaultSpell(pc){
+  const f = keyFifths();
+  if (!f) return null;
+  const alt = keySpell(f)[pc].alt;
+  return alt > 0 ? "sharp" : alt < 0 ? "flat" : null;
+}
+
 function nameOf(n){
   const m = midiOf(n), pc = ((m % 12) + 12) % 12;
   const t = names();
-  const table = n.spell === "sharp" ? t.sharp : n.spell === "flat" ? t.flat : t.def;
+  const spell = n.spell || keyDefaultSpell(pc);
+  const table = spell === "sharp" ? t.sharp : spell === "flat" ? t.flat : t.def;
   let s = table[pc];
 
   // Octave numbers roll over at C, not at the bottom of the instrument — so the
@@ -7005,7 +7016,7 @@ function flipSpelling(){
   pushUndo();
   const pc = ((midiOf(n) % 12) + 12) % 12;
   const t = names();
-  const cur = n.spell || (t.def[pc] === t.flat[pc] ? "flat" : "sharp");
+  const cur = n.spell || keyDefaultSpell(pc) || (t.def[pc] === t.flat[pc] ? "flat" : "sharp");
   n.spell = cur === "sharp" ? "flat" : "sharp";
   render();
 }
