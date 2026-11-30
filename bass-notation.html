@@ -221,6 +221,17 @@
   .grid .btn{padding:5px 0;flex:1;min-width:42px;text-align:center}
   .glyphbtn{font-size:17px;line-height:1}
   .muted{color:var(--ink-2);font-size:12px}
+  /* Tab from a picture — see readPicture() */
+  .picdrop{ border:1.5px dashed var(--line); border-radius:8px; padding:12px 10px; text-align:center;
+            color:var(--ink-2); font-size:12.5px; cursor:text; caret-color:transparent; outline:none;
+            min-height:44px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px }
+  .picdrop:focus, .picdrop.over{ border-color:var(--accent); background:var(--accent-soft) }
+  .picdrop img{ max-width:100%; max-height:120px; border-radius:4px; background:#fff; pointer-events:none }
+  .picbusy{ display:flex; align-items:center; gap:8px; margin-top:8px; font-size:12.5px }
+  .picbusy::before{ content:""; width:13px; height:13px; border-radius:50%; flex:none;
+                    border:2px solid var(--line); border-top-color:var(--accent); animation:picspin .8s linear infinite }
+  @keyframes picspin{ to{ transform:rotate(360deg) } }
+  .picbusy[hidden]{ display:none }       /* display:flex above would otherwise beat the hidden attribute */
   #saveState{white-space:nowrap;font-variant-numeric:tabular-nums}
   #saveState.dirty{color:#9a6b12;font-weight:600}
   #btnPanel{display:none}          /* only appears under the narrow breakpoint */
@@ -476,7 +487,7 @@
     <div class="brand">Threeline</div>
     <button class="btn" id="btnPanel" title="Switch between the sheet and the setup column">Setup</button>
     <button class="btn" id="btnNew" title="Start again with an empty transcription. Save this one first if you want to keep it.">New</button>
-    <button class="btn" id="btnOpen" title="Open a .json transcription, or a MIDI, iReal Pro chart or Guitar Pro file (.gp, .gp3, .gp4, .gp5) to turn into a starting draft">Open…</button>
+    <button class="btn" id="btnOpen" title="Open a .json transcription, or a MIDI, iReal Pro chart or Guitar Pro file (.gp, .gp3, .gp4, .gp5) to turn into a starting draft — or a picture of bass tab, for Claude to read">Open…</button>
     <button class="btn primary" id="btnSave" title="Save (⌘S)">Save</button>
     <button class="btn" id="btnSaveAs" title="Save to a new file (⇧⌘S)">Save as…</button>
     <button class="btn" id="btnExport" title="Save a copy in another format — a MIDI file, or an iReal Pro chart">Export…</button>
@@ -502,7 +513,7 @@
     <span class="muted" id="saveState"></span>
     <button class="btn" id="btnUndo" title="Undo (⌘Z)">Undo</button>
     <button class="btn" id="btnRedo" title="Redo (⇧⌘Z)">Redo</button>
-    <input type="file" id="fileInput" accept=".json,.mid,.midi,.html,.htm,.txt,.gp,.gp3,.gp4,.gp5,.gpx,application/json,audio/midi,text/html,text/plain" hidden>
+    <input type="file" id="fileInput" accept=".json,.mid,.midi,.html,.htm,.txt,.gp,.gp3,.gp4,.gp5,.gpx,.png,.jpg,.jpeg,.webp,.gif,application/json,audio/midi,text/html,text/plain" hidden>
   </div>
 
   <div class="rotatehint">Rotate your phone for more room</div>
@@ -607,6 +618,24 @@
           placeholder="[Verse] Am | C | G | Dm&#10;[Chorus] F | G | Am | Am"></textarea>
         <div style="margin-top:8px"><button class="btn" id="btnSketch" title="Lay the progression out as empty bars, with the chords in place, ready to type notes over" style="width:100%">Add these bars</button></div>
         <div class="muted" style="margin-top:6px">A bar per line, or per <b>|</b>. Several chords in one bar split it between them. <b>[Name]</b> starts a section. The bars arrive empty — type frets over the rests afterwards.</div>
+      </div>
+
+      <div class="card card--edit" id="picCard">
+        <h3>Tab from a picture</h3>
+        <div class="picdrop" id="picDrop" contenteditable="true" spellcheck="false" role="button" aria-label="Paste or drop a picture of bass tab"
+             title="Click here and paste a screenshot (⌘V), or drop a picture on it"></div>
+        <input type="file" id="picFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        <div class="grid" style="margin-top:8px">
+          <button class="btn" id="btnPicChoose" title="Pick a screenshot or photo of bass tab">Choose…</button>
+          <button class="btn" id="btnPicClear" title="Put this picture away">Clear</button>
+        </div>
+        <input class="fld" id="picHint" style="margin-top:8px;width:100%" placeholder="a note for Claude — optional"
+               title="Anything the picture does not show: “starts on beat 3”, “5-string, low B”, “12/8”">
+        <div id="picKeyRow"></div>
+        <button class="btn primary" id="btnPicRead" style="width:100%;margin-top:8px"
+                title="Send the picture to Claude to read, and add what it reads as new bars">Read it</button>
+        <div class="picbusy" id="picBusy" hidden><span style="flex:1" id="picBusyText">Claude is reading it</span><button class="btn" id="btnPicStop">Stop</button></div>
+        <div class="muted" style="margin-top:7px">Claude reads the frets and the rhythm and adds them as new bars after this section — or in place of an empty song. It is a draft: check it against the picture. This is the one thing in Threeline that goes online: the picture goes to Anthropic, on your own API key, and only when you press Read it.</div>
       </div>
 
       <div class="card card--edit">
@@ -8221,11 +8250,13 @@ const FILE_TYPES = [{
 }];
 // Open takes a MIDI, an iReal Pro chart or a Guitar Pro file too, each a starting draft.
 const OPEN_TYPES = [{
-  description: "Transcription, MIDI, iReal Pro or Guitar Pro",
+  description: "Transcription, MIDI, iReal Pro, Guitar Pro or a picture of tab",
   accept: { "application/json": [".json"], "audio/midi": [".mid", ".midi"],
             "text/html": [".html", ".htm"], "text/plain": [".txt"],
-            "application/octet-stream": [".gp", ".gp3", ".gp4", ".gp5", ".gpx"] }
+            "application/octet-stream": [".gp", ".gp3", ".gp4", ".gp5", ".gpx"],
+            "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif"] }
 }];
+const isPicName = n => /\.(png|jpe?g|webp|gif)$/i.test(n || "");
 
 function suggestedName(){
   const base = (song.title && song.title !== "Untitled" ? song.title : "bass-transcription")
@@ -8380,6 +8411,7 @@ async function openFile(){
       ...(fileHandle ? { startIn: fileHandle } : {})
     });
     const file = await handle.getFile();
+    if (isPicName(handle.name)){ setPicture(file, handle.name); return; }   // read in the card, not opened
     if (isGpName(handle.name)){
       importGp(new Uint8Array(await file.arrayBuffer()), handle.name);
       return;                            // a Guitar Pro file is not somewhere to save back to either
@@ -8724,6 +8756,7 @@ $("#fileInput").addEventListener("change", e => {
   const f = e.target.files[0];
   if (!f) return;
   const r = new FileReader();
+  if (isPicName(f.name)){ setPicture(f, f.name); e.target.value = ""; return; }
   if (isGpName(f.name)){
     r.onload = () => importGp(new Uint8Array(r.result), f.name);
     r.readAsArrayBuffer(f);
@@ -9446,6 +9479,392 @@ async function importGp(bytes, name){
   say("Imported " + name + " (" + score.format + ") — " + bits.join(", ")
       + ". Strings and frets are as written in the file. Save puts it in a new .json.");
 }
+
+/* ============================================================
+   Tab from a picture — a screenshot of bass tab, read by Claude
+   ============================================================
+   The one thing in the editor that goes online, and only when you press
+   Read it: the picture goes to Anthropic's API on your own key, which is kept
+   in this browser and nowhere else — not in the file, not in a saved song.
+   What comes back is the same shape the Guitar Pro reader produces, bar by bar
+   and beat by beat, so it goes through songFromGp() and is fitted, tied and
+   reported the same way. */
+const PIC_KEY = "threeline-anthropic-key";
+const PIC_MODEL = "claude-opus-5-5";
+const PIC_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+let pic = null;              // { data (base64), type, url, name }
+let picAbort = null;
+
+const picKeyGet = () => { try { return localStorage.getItem(PIC_KEY) || ""; } catch(e){ return ""; } };
+function picKeySet(v){
+  try { v ? localStorage.setItem(PIC_KEY, v) : localStorage.removeItem(PIC_KEY); } catch(e){}
+  picRender();
+}
+
+function picRender(){
+  const drop = $("#picDrop");
+  if (!drop) return;
+  drop.innerHTML = pic
+    ? `<img src="${pic.url}" alt="">`
+    : `<span>Click here and paste a screenshot (⌘V),<br>or drop a picture of bass tab</span>`;
+  const key = picKeyGet();
+  $("#picKeyRow").innerHTML = key
+    ? `<div class="row" style="margin-top:8px"><label>API key</label>
+         <span class="muted" style="flex:1">…${esc(key.slice(-4))}, kept in this browser</span>
+         <button class="btn" id="btnPicForget" title="Remove the key from this browser">Forget</button></div>`
+    : `<div class="row" style="margin-top:8px"><label>API key</label>
+         <input class="fld" id="picKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"
+                title="Your Anthropic API key, from platform.claude.com. Kept in this browser only; each picture is billed to it." style="flex:1"></div>
+       <div class="muted" style="margin-top:4px">From <b>platform.claude.com</b> → API keys. It stays in this browser; each picture costs roughly 5–20 cents on your API account.</div>`;
+  $("#btnPicClear").disabled = !pic;
+  $("#btnPicRead").disabled = !!picAbort;
+  $("#picBusy").hidden = !picAbort;
+}
+
+// Pictures over the API's 5 MB come down in size first; anything else goes as it is.
+function picFromBlob(blob, name){
+  return new Promise((resolve, reject) => {
+    if (!blob || !/^image\//.test(blob.type || "")) return reject(new Error("that is not a picture"));
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      if (PIC_TYPES.includes(blob.type) && blob.size < 3.7e6){
+        const r = new FileReader();
+        r.onload = () => resolve({ data: String(r.result).split(",")[1], type: blob.type, url, name });
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(blob);
+        return;
+      }
+      const scale = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const jpeg = c.toDataURL("image/jpeg", 0.92);
+      resolve({ data: jpeg.split(",")[1], type: "image/jpeg", url, name });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("the picture could not be read")); };
+    img.src = url;
+  });
+}
+
+async function setPicture(blob, name){
+  try {
+    const p = await picFromBlob(blob, name || "picture");
+    if (pic) URL.revokeObjectURL(pic.url);
+    pic = p;
+  } catch (err){ alert("Could not use that picture: " + err.message); return; }
+  picRender();
+  const card = $("#picCard");
+  if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+const PIC_SYSTEM = `You read bass guitar tablature from a picture — a screenshot from a tab site such as Songsterr, a page of a book, a photo — and write down exactly what is notated, bar by bar and beat by beat, for import into a transcription editor.
+
+How to read it:
+- The tab staff's lines are strings. Number them from the top: string 1 is the top line (the highest string). "strings" is how many lines the staff has.
+- Each column of fret numbers is one event. Several numbers in one column are one event with several notes.
+- The rhythm comes from the rhythm notation printed with the tab (stems, flags, beams, dots, rest symbols, tuplet brackets). Count beams and flags: one is an eighth (value 8), two a 16th (16), three a 32nd (32). A stem with no beam or flag is a quarter (4); an open note head or a stem-less hollow mark is a half (2) or whole (1). Beams that a note shares with its neighbours and the short stubs on one side both count.
+- Rest symbols between notes are events of their own, with rest true and no notes, and with their own value and dots.
+- Triplets: set triplet true on each note under a "3" bracket, with the value as written.
+- Bars follow the bar lines. Every bar must add up to its time signature; check the sum before answering. If the picture starts in the middle of a bar, mark that first bar pickup and give only the beats that are shown. A last bar that is cut off is just left short.
+- With no bar lines in the picture, divide the music into bars of the time signature, counting from the first note as beat 1, unless the user says otherwise.
+- With no rhythm notation at all, judge it from the spacing and say so in doubts.
+- Time signature: as printed; if none is printed, 4/4 unless the user says otherwise. Give it on every bar.
+- tied: the note continues the previous note on that string (a tie arc, or a fret in parentheses or brackets after one). dead: an x. hammerToNext: a hammer-on or pull-off (h, p, or a slur arc) from this note to the next. slideToNext: a slide (/ or \\ or s) from this note to the next. accent: >. staccato: a dot above or below. slap: T or S above the note. pop: P above it.
+- chord: a chord symbol printed above the event, else "".
+- marker: a section name printed above a bar (Intro, Verse, A), else "".
+- repeatStart / repeatEnd: repeat bar lines; repeatEnd is the number of times played (2 unless "x3" or the like is printed), 0 if none. ending: 1 or 2 for a first or second time bar, else 0.
+- tempo: only if printed (for example ♩ = 92), else 0. title and artist: only if printed, else "". tuning: the open-string names printed at the start of the staff, lowest string first (for example ["E","A","D","G"]); [] if none are printed.
+
+Write down only what is there; never add notes to make a bar fill up. In doubts, list in short plain sentences anything you are unsure of — a fret number you could not make out, a beam count, a bar that would not add up — naming the bar. Leave doubts empty if you are confident.`;
+
+const PIC_BOOL = { type: "boolean" }, PIC_INT = { type: "integer" }, PIC_STR = { type: "string" };
+const PIC_SCHEMA = {
+  type: "object", additionalProperties: false,
+  required: ["title", "artist", "tempo", "strings", "tuning", "bars", "doubts"],
+  properties: {
+    title: PIC_STR, artist: PIC_STR, tempo: PIC_INT, strings: PIC_INT,
+    tuning: { type: "array", items: PIC_STR },
+    bars: { type: "array", items: {
+      type: "object", additionalProperties: false,
+      required: ["beats", "unit", "pickup", "repeatStart", "repeatEnd", "ending", "marker", "events"],
+      properties: {
+        beats: PIC_INT, unit: PIC_INT, pickup: PIC_BOOL, repeatStart: PIC_BOOL, repeatEnd: PIC_INT,
+        ending: PIC_INT, marker: PIC_STR,
+        events: { type: "array", items: {
+          type: "object", additionalProperties: false,
+          required: ["value", "dots", "triplet", "rest", "notes", "slap", "pop", "chord"],
+          properties: {
+            value: { type: "integer", enum: [1, 2, 4, 8, 16, 32, 64] },
+            dots: { type: "integer", enum: [0, 1, 2] },
+            triplet: PIC_BOOL, rest: PIC_BOOL, slap: PIC_BOOL, pop: PIC_BOOL, chord: PIC_STR,
+            notes: { type: "array", items: {
+              type: "object", additionalProperties: false,
+              required: ["string", "fret", "tied", "dead", "hammerToNext", "slideToNext", "accent", "staccato"],
+              properties: {
+                string: PIC_INT, fret: PIC_INT, tied: PIC_BOOL, dead: PIC_BOOL,
+                hammerToNext: PIC_BOOL, slideToNext: PIC_BOOL, accent: PIC_BOOL, staccato: PIC_BOOL
+              } } }
+          } } }
+      } } },
+    doubts: { type: "array", items: PIC_STR }
+  }
+};
+
+// The request itself. Straight from the browser to Anthropic: that needs the
+// direct-browser-access header, which is safe here because the key is your own.
+// It streams, so the card can say what is happening — Claude may think for a
+// minute before it writes anything — and so Stop has something to cut.
+async function readPicture(p, hint, key, signal, progress){
+  const text = "Transcribe the bass tab in this picture." + (hint ? "\nA note from the user about it: " + hint : "");
+  let res;
+  try {
+    res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST", signal,
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2026-10-21",
+        "anthropic-beta": "server-side-fallback-2026-07-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({
+        model: PIC_MODEL, max_tokens: 32000, stream: true,
+        fallbacks: "default",
+        output_config: { effort: "high", format: { type: "json_schema", schema: PIC_SCHEMA } },
+        system: PIC_SYSTEM,
+        messages: [{ role: "user", content: [
+          { type: "image", source: { type: "base64", media_type: p.type, data: p.data } },
+          { type: "text", text }
+        ] }]
+      })
+    });
+  } catch (err){
+    if (err && err.name === "AbortError") throw err;
+    throw new Error("Anthropic could not be reached — are you online?");
+  }
+  if (!res.ok){
+    let body = null;
+    try { body = await res.json(); } catch(e){ if (e && e.name === "AbortError") throw e; }
+    const msg = body && body.error && body.error.message ? body.error.message : "HTTP " + res.status;
+    if (res.status === 401) throw new Error("the API key was not accepted (" + msg + "). Check it, or Forget it and paste it again.");
+    if (res.status === 429) throw new Error("too many requests just now, or the account has run out of credit: " + msg);
+    throw new Error(msg);
+  }
+
+  // Server-sent events: blank-line separated, each with a data: line of JSON.
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "", out = "", stop = null, kind = "";
+  const handle = ev => {
+    if (ev.type === "error") throw new Error((ev.error && ev.error.message) || "the API reported an error");
+    if (ev.type === "content_block_start"){
+      kind = ev.content_block && ev.content_block.type;
+      if (kind === "thinking") progress("thinking…");
+    } else if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta" && kind === "text"){
+      out += ev.delta.text;
+      const bars = (out.match(/"events"/g) || []).length;
+      progress(bars ? "writing — bar " + bars + "…" : "writing…");
+    } else if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason){
+      stop = ev.delta.stop_reason;
+    }
+  };
+  for (;;){
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let cut;
+    while ((cut = buf.indexOf("\n\n")) >= 0){
+      const chunk = buf.slice(0, cut); buf = buf.slice(cut + 2);
+      const data = chunk.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).join("");
+      if (data) handle(JSON.parse(data));
+    }
+  }
+  if (stop === "refusal") throw new Error("Claude declined to read this picture.");
+  if (stop === "max_tokens") throw new Error("the answer ran out of room — try a smaller piece of the tab.");
+  if (!out.trim()) throw new Error("Claude sent back nothing to read.");
+  return JSON.parse(out);
+}
+
+// The open strings: printed names if there are any, near the standard tuning
+// for that many strings — so D A D G is a drop D and E A D G C a high C.
+function picTuning(n, names){
+  const std = n >= 6 ? [23,28,33,38,43,48] : n === 5 ? [23,28,33,38,43] : DEFAULT_TUNING.slice(0, Math.max(2, n));
+  while (std.length < n) std.push(std[std.length - 1] + 5);
+  if (!Array.isArray(names) || names.length !== n) return std;
+  const PC = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
+  return std.map((m, i) => {
+    const t = /^\s*([A-Ga-g])\s*([#♯b♭]?)/.exec(names[i] || "");
+    if (!t) return m;
+    let pc = PC[t[1].toUpperCase()] + (/[#♯]/.test(t[2]) ? 1 : /[b♭]/.test(t[2]) ? -1 : 0);
+    pc = ((pc % 12) + 12) % 12;
+    let best = m, d = 99;
+    for (let c = m - 6; c <= m + 6; c++) if (((c % 12) + 12) % 12 === pc && Math.abs(c - m) < d){ best = c; d = Math.abs(c - m); }
+    return best;
+  });
+}
+
+// What Claude read, as the score shape songFromGp() takes. Strings are counted
+// from the top line, so a 5-string picture added to a 4-string song keeps its
+// top four strings and loses the low B (reported as off the neck).
+function pictureScore(r, nStrings, tun){
+  // Clamped, so a strange answer cannot run the bar-fitting off into the weeds.
+  r.bars = (r.bars || []).slice(0, 400);
+  for (const b of r.bars) b.events = (b.events || []).slice(0, 128);
+  const bars = r.bars.map((b, i) => ({
+    num: Math.max(1, Math.min(32, b.beats | 0 || 4)), den: [1,2,4,8,16,32].includes(b.unit) ? b.unit : 4,
+    pickup: i === 0 && !!b.pickup, repStart: !!b.repeatStart, repEnd: b.repeatEnd > 0 ? Math.min(9, b.repeatEnd) : 0,
+    ending: b.ending > 0 ? Math.min(3, b.ending) : 0, marker: (b.marker || "").trim(), key: 0
+  }));
+  const beats = (r.bars || []).map(b => (b.events || []).map(e => ({
+    value: [1,2,4,8,16,32,64].includes(e.value) ? e.value : 4, dots: Math.max(0, Math.min(2, e.dots | 0)), tup: e.triplet ? [3, 2] : null,
+    rest: !!e.rest || !(e.notes || []).length,
+    notes: (e.notes || []).map(x => ({
+      string: nStrings - (x.string | 0), fret: Math.max(0, Math.min(36, x.fret | 0)), tieDest: !!x.tied,
+      dead: !!x.dead, hopo: !!x.hammerToNext, slide: !!x.slideToNext, accent: !!x.accent, stac: !!x.staccato
+    })),
+    slap: !!e.slap, pop: !!e.pop, chord: (e.chord || "").trim()
+  })));
+  return { title: (r.title || "").trim(), artist: (r.artist || "").trim(), tempo: r.tempo > 0 ? r.tempo : 0,
+           tracks: [{ name: "", tuning: tun }], bars, beats: (t, bi) => beats[bi] || [], format: "picture" };
+}
+
+const songHasMusic = () => song.sections.some(s => !s.ref && s.notes.some(n => !n.rest))
+  && JSON.stringify(song.sections) !== JSON.stringify(demoSong().sections);
+
+// Into the song: an empty song (or the demo) is replaced, title, tempo and
+// tuning and all; otherwise the bars go in as sections after the one you are
+// in, taking the song's own strings.
+function importPicture(r){
+  if (!r || !Array.isArray(r.bars) || !r.bars.length) throw new Error("no bars of tab were found in the picture");
+  const n = Math.max(2, Math.min(6, r.strings | 0 || 4));
+  const fresh = !songHasMusic();
+  const tun = fresh ? picTuning(n, r.tuning) : tuning();
+  const score = pictureScore(r, fresh ? n : tun.length, tun);
+  const read = songFromGp(score, 0, pic && pic.name || "picture");
+  const secs = read.song.sections;
+
+  pushUndo();
+  if (fresh){
+    const stack = undoStack.slice();
+    const s = read.song;
+    const own = song.title && song.title !== "Untitled" && song.title !== demoSong().title;
+    if (!score.title) s.title = own ? song.title : "From a picture";
+    if (!score.tempo) s.tempo = song.tempo || 90;
+    loadSong(s);
+    undoStack = stack;
+    cursor = { sec: 0, i: 0 }; selAnchor = null;
+  } else {
+    for (const s of secs) s.notes = s.notes.map(x => newNote(x));   // whole notes, as loadSong would make them
+    const here = song.sections[cursor.sec];
+    const fill = here && !here.ref && !here.notes.some(x => !x.rest);   // an empty section is filled, not left behind
+    const at = fill ? cursor.sec : cursor.sec + 1;
+    // The time signature carries on from the song unless the picture's differs,
+    // and what follows goes back to the song's own.
+    const before = sigAt(at);
+    const after = sigAt(fill ? at + 1 : at);
+    const first = secs[0] && secs[0].notes[0];
+    if (first && !first.sig && !sameSig(read.song.timeSig, before)) first.sig = { ...read.song.timeSig };
+    const next = song.sections.slice(fill ? at + 1 : at).find(s => !s.ref && s.notes.length);
+    if (fill){
+      if (!secs[0].heading) secs[0].heading = here.heading;
+      song.sections.splice(at, 1, ...secs);
+    } else song.sections.splice(at, 0, ...secs);
+    if (next && !next.notes[0].sig){
+      const k = song.sections.indexOf(next);
+      if (!sameSig(sigAt(k), after)) next.notes[0].sig = { ...after };
+    }
+    cursor = { sec: at, i: 0 }; selAnchor = null;
+  }
+  render();
+  return { report: read.report, fresh, bars: score.bars.length, doubts: (r.doubts || []).filter(Boolean) };
+}
+
+async function picRead(){
+  if (picAbort) return;
+  if (!pic){ alert("First paste, drop or choose a picture of bass tab."); return; }
+  const field = $("#picKey");
+  if (field && field.value.trim()) picKeySet(field.value.trim());
+  const key = picKeyGet();
+  if (!key){ alert("Paste your Anthropic API key first — it is what pays for reading the picture."); $("#picKey") && $("#picKey").focus(); return; }
+  if (isRefSection()){ alert("This section is a reference to another — select a note in a real section first."); return; }
+  const run = picAbort = new AbortController();
+  picRender();
+  picProgress("sending the picture…");
+  const limit = setTimeout(() => { run.timedOut = true; run.abort(); }, 5 * 60 * 1000);
+  let r;
+  try { r = await readPicture(pic, $("#picHint").value.trim(), key, run.signal, t => { if (picAbort === run) picProgress(t); }); }
+  catch (err){
+    clearTimeout(limit);
+    if (picAbort !== run) return;                // stopped: the card is already back
+    picAbort = null; picRender();
+    if (run.timedOut) alert("Claude took more than five minutes, so I stopped waiting. Try a smaller piece of the tab.");
+    else if (!(err && err.name === "AbortError")) alert("Could not read the picture:\n" + (err && err.message ? err.message : err));
+    return;
+  }
+  clearTimeout(limit);
+  if (picAbort !== run) return;                  // Stop was pressed as the answer came in
+  picAbort = null; picRender();
+  let got;
+  try { got = importPicture(r); }
+  catch (err){ alert("Could not use what came back:\n" + (err && err.message ? err.message : err)); return; }
+  const rp = got.report;
+  const bits = [got.bars + (got.bars === 1 ? " bar" : " bars") + ", " + rp.notes + (rp.notes === 1 ? " note" : " notes")
+                + (got.fresh ? " — a new song" : " — added after the section you were in")];
+  if (rp.merged) bits.push(rp.merged + " notes shorter than a 32nd folded into 32nds");
+  if (rp.tuplets) bits.push(rp.tuplets + " notes in tuplets other than triplets written as plain notes");
+  if (rp.fitted) bits.push(rp.fitted + (rp.fitted === 1 ? " bar" : " bars") + " evened out to add up");
+  if (rp.offNeck) bits.push(rp.offNeck + " notes on strings this song does not have left out");
+  say("Read the picture: " + bits.join(", ") + "."
+      + (got.doubts.length ? " Claude was unsure about: " + got.doubts.join(" ") : "")
+      + " Check it against the picture — ⌘Z takes it back out.");
+}
+
+$("#btnPicRead").addEventListener("click", picRead);
+// Stop puts the card back at once and drops whatever arrives later, rather than
+// waiting for the request to wind down.
+$("#btnPicStop").addEventListener("click", () => {
+  const run = picAbort;
+  picAbort = null;
+  picRender();
+  if (run) run.abort();
+});
+function picProgress(text){ const el = $("#picBusyText"); if (el) el.textContent = "Claude is reading it — " + text; }
+$("#btnPicChoose").addEventListener("click", () => $("#picFile").click());
+$("#btnPicClear").addEventListener("click", () => { if (pic) URL.revokeObjectURL(pic.url); pic = null; picRender(); });
+$("#picFile").addEventListener("change", e => { const f = e.target.files[0]; if (f) setPicture(f, f.name); e.target.value = ""; });
+$("#picKeyRow").addEventListener("click", e => {
+  if (e.target.closest("#btnPicForget") && confirm("Remove the API key from this browser?")) picKeySet("");
+});
+$("#picKeyRow").addEventListener("change", e => { if (e.target.id === "picKey" && e.target.value.trim()) picKeySet(e.target.value.trim()); });
+// The drop zone is editable only so that it can take a paste; nothing typed lands in it.
+const picDrop = $("#picDrop");
+picDrop.addEventListener("beforeinput", e => e.preventDefault());
+picDrop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); $("#picFile").click(); } });
+picDrop.addEventListener("paste", e => {
+  e.preventDefault();
+  const f = [...(e.clipboardData ? e.clipboardData.files : [])].find(x => /^image\//.test(x.type));
+  if (f) setPicture(f, "pasted picture");
+  else alert("There is no picture on the clipboard. Take a screenshot to the clipboard (⌃⇧⌘4 on a Mac), then paste it here.");
+});
+const picFileOf = dt => dt && [...dt.items || []].some(it => it.kind === "file" && /^image\//.test(it.type));
+window.addEventListener("dragover", e => {
+  if (!picFileOf(e.dataTransfer)) return;
+  e.preventDefault();
+  picDrop.classList.toggle("over", picDrop.contains(e.target));
+});
+window.addEventListener("dragleave", e => { if (e.target === picDrop) picDrop.classList.remove("over"); });
+window.addEventListener("drop", e => {
+  const f = e.dataTransfer && [...e.dataTransfer.files].find(x => /^image\//.test(x.type));
+  picDrop.classList.remove("over");
+  if (!f) return;
+  e.preventDefault();
+  if (musicLocked()){ alert("Switch to Edit to read a picture into the song."); return; }
+  setPicture(f, f.name);
+});
+picRender();
 
 const isIrealText = t => /irealb(?:ook)?:\/\//.test(t || "");
 
