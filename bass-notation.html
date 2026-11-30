@@ -10753,6 +10753,7 @@ function recWrite(r, stopT){
   cursor = { sec: r.sec, i: r.startIdx + out.length };
   selAnchor = null; pendingFret = null;
   render();
+  revealCursor();
   const notes = segs.filter(x => x.midi !== null).length;
   say(`Recorded ${notes} note${notes === 1 ? "" : "s"} in ${endT / capT} bar${endT / capT === 1 ? "" : "s"}, on a grid of ${
       { "8": "8ths", "16": "16ths", "8t": "8th triplets" }[r.grid]}. ⌘Z takes the take back out.`);
@@ -10824,6 +10825,24 @@ function calFinish(){
   listenSync();
 }
 
+// Keep the line being written on in view: when it has gone below the bottom
+// (or above the top), scroll so it sits a little above the bottom edge, with
+// room for the line after it to come into view as well.
+function revealCursor(){
+  const area = $("#scrollarea");
+  const ns = curNotes();
+  const i = Math.min(cursor.i, ns.length - 1);
+  const mark = i >= 0 ? document.querySelector(`#page [data-sec="${cursor.sec}"][data-i="${i}"]`) : null;
+  const sys = mark && mark.closest(".system");
+  if (!area || !sys) return;
+  const a = area.getBoundingClientRect(), r = sys.getBoundingClientRect();
+  const margin = Math.min(120, a.height * 0.2);
+  if (r.bottom > a.bottom - 12)
+    area.scrollTo({ top: area.scrollTop + (r.bottom - a.bottom) + margin, behavior: "smooth" });
+  else if (r.top < a.top + 12)
+    area.scrollTo({ top: area.scrollTop - (a.top - r.top) - margin, behavior: "smooth" });
+}
+
 function listenCanEnter(){ return !musicLocked() && !isRefSection(); }
 
 function listenEnter(midi){
@@ -10841,6 +10860,7 @@ function listenEnter(midi){
   const ns = curNotes();
   cursor.i = Math.min(cursor.i + 1, ns.length);          // on to the next slot, or past the end
   render();
+  revealCursor();
   const shown = names().def[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
   $("#tnEntered").textContent = `${shown} — ${tuning().length > spot.string ? "string " + names().def[((tuning()[spot.string] % 12) + 12) % 12] : ""}, fret ${spot.fret}`;
 }
