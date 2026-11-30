@@ -777,7 +777,7 @@
           <div><kbd>⇧P</kbd></div><div>practice mode — lock the music</div>
           <div><kbd>+</kbd><kbd>−</kbd></div><div>in practice: zoom, 5% at a time</div>
           <div><kbd>esc</kbd></div><div>stop playing</div>
-          <div><kbd>w</kbd><kbd>h</kbd><kbd>q</kbd><kbd>e</kbd><kbd>s</kbd></div><div>whole · half · quarter · eighth · 16th</div>
+          <div><kbd>w</kbd><kbd>h</kbd><kbd>q</kbd><kbd>e</kbd><kbd>s</kbd><kbd>d</kbd></div><div>whole · half · quarter · eighth · 16th · 32nd</div>
           <div><kbd>.</kbd></div><div>dot</div>
           <div><kbd>r</kbd></div><div>rest</div>
           <div><kbd>x</kbd></div><div>dead / ghost note</div>
@@ -800,7 +800,7 @@
           <div><kbd>#</kbd> <kbd>b</kbd> <kbd>=</kbd></div><div>note names: sharp · flat · natural</div>
           <div><kbd>↑</kbd><kbd>↓</kbd></div><div>note names: an octave up / down</div>
           <div><kbd>⌥↑</kbd><kbd>⌥↓</kbd></div><div>note names: same note, next string</div>
-          <div><kbd>1</kbd><kbd>2</kbd><kbd>4</kbd><kbd>8</kbd><kbd>6</kbd></div><div>note names: whole · half · quarter · eighth · 16th</div>
+          <div><kbd>1</kbd><kbd>2</kbd><kbd>4</kbd><kbd>8</kbd><kbd>6</kbd><kbd>3</kbd></div><div>note names: whole · half · quarter · eighth · 16th · 32nd</div>
           <div><kbd>⇧↵</kbd></div><div>start a new line at this bar</div>
           <div><kbd>p</kbd></div><div>start a new page at this bar</div>
           <div><kbd>[</kbd> <kbd>]</kbd></div><div>open / close a repeat</div>
@@ -1098,9 +1098,9 @@ const KEYS = [
 function keyFifths(){ const k = KEYS.find(x => x.id === (song && song.key)); return k ? k.fifths : 0; }
 
 // Duration values in quarter notes.
-const DUR = { w:4, h:2, q:1, e:0.5, s:0.25 };
-const DUR_ORDER = ["w","h","q","e","s"];
-const DUR_LABEL = { w:"whole", h:"half", q:"quarter", e:"eighth", s:"16th" };
+const DUR = { w:4, h:2, q:1, e:0.5, s:0.25, d:0.125 };
+const DUR_ORDER = ["w","h","q","e","s","d"];
+const DUR_LABEL = { w:"whole", h:"half", q:"quarter", e:"eighth", s:"16th", d:"32nd" };
 
 const LS_KEY = "bass-notation-v1";
 const LS_STASH = "bass-notation-carried-over";   // set aside, not thrown away
@@ -1260,8 +1260,8 @@ function noteBeats(n){
   return n.tup ? base * 2 / n.tup : base;
 }
 
-const SMALLER = { w:"h", h:"q", q:"e", e:"s" };
-const BIGGER  = { h:"w", q:"h", e:"q", s:"e" };
+const SMALLER = { w:"h", h:"q", q:"e", e:"s", s:"d" };
+const BIGGER  = { h:"w", q:"h", e:"q", s:"e", d:"s" };
 
 // Consecutive notes carrying the same tuplet mark, chunked into groups of that
 // size. Used both for drawing the bracket and for undoing a triplet.
@@ -1653,7 +1653,7 @@ let CHORD_Y      = 9;    // baseline, in body coordinates — sits just above th
                          // so the slack in the chord band falls above the text and the
                          // chord groups with its own rhythm row rather than the system above
 
-const BASE_W = { w:80, h:62, q:46, e:33, s:26 };
+const BASE_W = { w:80, h:62, q:46, e:33, s:26, d:22 };
 const MEASURE_PAD_L = 11, MEASURE_PAD_R = 9, MEASURE_MIN_W = 76;
 const REPEAT_W = 14;   // room a |: or :| takes up inside the bar
 const FONT_SIG = "700 15px system-ui,-apple-system,sans-serif";
@@ -2070,7 +2070,7 @@ function beamGroups(notes, measure, overRests){
   for (let k = 0; k < measure.items.length; k++){
     const it = measure.items[k];
     const n = notes[it.i];
-    const short = n.dur === "e" || n.dur === "s";
+    const short = n.dur === "e" || n.dur === "s" || n.dur === "d";
     const beamable = !n.rest && short;
     const unitIdx = Math.floor(pos / unit + 1e-9);
     if (beamable){
@@ -2119,6 +2119,9 @@ function svgFlag(x, y){
 function svgFlag2(x, y){
   return svgFlag(x, y) + svgFlag(x, y + 6);
 }
+function svgFlag3(x, y){
+  return svgFlag2(x, y) + svgFlag(x, y + 12);
+}
 
 // ---- glyphs for the standard-notation view ---------------------------------
 // Flags that hang off the *bottom* of a down-stem — svgFlag mirrored in y.
@@ -2127,6 +2130,9 @@ function svgFlagDown(x, y){
 }
 function svgFlagDown2(x, y){
   return svgFlagDown(x, y) + svgFlagDown(x, y - 6);
+}
+function svgFlagDown3(x, y){
+  return svgFlagDown2(x, y) + svgFlagDown(x, y - 12);
 }
 
 // The treble clef, from the same hand — public domain, Wikimedia "Treble
@@ -2217,13 +2223,13 @@ function svgRest(x, dur, dots, y){
     // Eighth and sixteenth, measured off the printed glyph: the stroke's tip
     // runs on past the flag, and the flag leaves the *underside* of its blob,
     // dips, then rises to meet the stroke. It hung the other way before.
-    const n = dur === "s" ? 2 : 1;
+    const n = dur === "d" ? 3 : dur === "s" ? 2 : 1;
     const W = 9.2, R = 2.4, GAP = 6.1, DIP = 2.7;
     const x0 = x + W * 0.55, y0 = y - 11;
-    const x1 = x - W * 0.45, y1 = y + 9;
+    const x1 = x - W * 0.45, y1 = y + (n === 3 ? 17 : 9);   // a 32nd's stroke runs on for its third hook
     g = `<path d="M${x0},${y0} L${x1},${y1}" stroke="#2a2e35" stroke-width="1.3" fill="none"/>`;
     for (let k = 0; k < n; k++){
-      const t = 0.13 + k * 0.42;
+      const t = n === 3 ? 0.09 + k * 0.29 : 0.13 + k * 0.42;
       const ax = x0 + (x1 - x0) * t, ay = y0 + (y1 - y0) * t;   // where the flag meets it
       const bx = ax - GAP, by = ay + 0.2;                        // the blob
       const sx = bx + R * 0.5, sy = by + R * 0.85;               // leaving underneath it
@@ -2480,21 +2486,24 @@ function drawSystem(secIdx, sec, sys, showLyrics, showChords, barNo, showTups, s
       const xs = g.items.map(it => m.x + it.x + it.w/2 + STEM_DX);
       const x1 = xs[0], x2 = xs[xs.length-1];
       s += `<rect x="${x1}" y="${STEM_TOP}" width="${x2-x1}" height="2.5" fill="#2a2e35"/>`;
-      // secondary beam over runs of 16ths
-      let run = [];
-      const flush = () => {
-        if (run.length >= 2){
-          s += `<rect x="${run[0]}" y="${STEM_TOP+5}" width="${run[run.length-1]-run[0]}" height="2.5" fill="#2a2e35"/>`;
-        } else if (run.length === 1){
-          const solo = run[0], back = solo === x1 ? 1 : -1;
-          s += `<rect x="${back>0?solo:solo-8}" y="${STEM_TOP+5}" width="7" height="2.5" fill="#2a2e35"/>`;
-        }
-        run = [];
-      };
-      g.items.forEach((it, k) => {
-        if (notes[it.i].dur === "s") run.push(xs[k]); else flush();
-      });
-      flush();
+      // secondary beam over runs of 16ths and 32nds, a third over runs of 32nds
+      for (const [level, durs] of [[1, "sd"], [2, "d"]]){
+        const y = STEM_TOP + 5 * level;
+        let run = [];
+        const flush = () => {
+          if (run.length >= 2){
+            s += `<rect x="${run[0]}" y="${y}" width="${run[run.length-1]-run[0]}" height="2.5" fill="#2a2e35"/>`;
+          } else if (run.length === 1){
+            const solo = run[0], back = solo === x1 ? 1 : -1;
+            s += `<rect x="${back>0?solo:solo-8}" y="${y}" width="7" height="2.5" fill="#2a2e35"/>`;
+          }
+          run = [];
+        };
+        g.items.forEach((it, k) => {
+          if (durs.includes(notes[it.i].dur)) run.push(xs[k]); else flush();
+        });
+        flush();
+      }
       g.items.forEach(it => beamed.add(it.i));
     }
 
@@ -2516,6 +2525,7 @@ function drawSystem(secIdx, sec, sys, showLyrics, showChords, barNo, showTups, s
           if (!beamed.has(it.i)){
             if (n.dur === "e") s += svgFlag(sx, STEM_TOP);
             if (n.dur === "s") s += svgFlag2(sx, STEM_TOP);
+            if (n.dur === "d") s += svgFlag3(sx, STEM_TOP);
           }
         }
         for (let k = 0; k < n.dots; k++)
@@ -2846,26 +2856,29 @@ function drawStaffSystem(secIdx, sec, sys, barNo, opts){
                          : stemEnd(Math.min(...ys), Math.min(...ys), false);
       const xL = Math.min(xs[0], xs[xs.length-1]), xR = Math.max(xs[0], xs[xs.length-1]);
       s += `<rect x="${xL}" y="${beamY - 1.25}" width="${xR - xL}" height="2.5" fill="#2a2e35"/>`;
-      const inner = down ? beamY - 5 : beamY + 5;
-      let run = [];
-      const fl = () => {
-        if (run.length >= 2){
-          const a = Math.min(...run), b = Math.max(...run);
-          s += `<rect x="${a}" y="${inner - 1.25}" width="${b - a}" height="2.5" fill="#2a2e35"/>`;
-        } else if (run.length === 1){
-          const solo = run[0], toRight = solo === xs[0];
-          s += `<rect x="${toRight ? solo : solo - 7}" y="${inner - 1.25}" width="7" height="2.5" fill="#2a2e35"/>`;
-        }
-        run = [];
-      };
-      // a rest breaks the second beam: only the main one runs over it
-      let k = 0;
-      all.items.forEach(it => {
-        if (notes[it.i].rest){ fl(); return; }
-        if (notes[it.i].dur === "s") run.push(xs[k]); else fl();
-        k++;
-      });
-      fl();
+      // second beam over 16ths and 32nds, a third over 32nds alone
+      for (const [level, durs] of [[1, "sd"], [2, "d"]]){
+        const inner = down ? beamY - 5 * level : beamY + 5 * level;
+        let run = [];
+        const fl = () => {
+          if (run.length >= 2){
+            const a = Math.min(...run), b = Math.max(...run);
+            s += `<rect x="${a}" y="${inner - 1.25}" width="${b - a}" height="2.5" fill="#2a2e35"/>`;
+          } else if (run.length === 1){
+            const solo = run[0], toRight = solo === xs[0];
+            s += `<rect x="${toRight ? solo : solo - 7}" y="${inner - 1.25}" width="7" height="2.5" fill="#2a2e35"/>`;
+          }
+          run = [];
+        };
+        // a rest breaks the inner beams: only the main one runs over it
+        let k = 0;
+        all.items.forEach(it => {
+          if (notes[it.i].rest){ fl(); return; }
+          if (durs.includes(notes[it.i].dur)) run.push(xs[k]); else fl();
+          k++;
+        });
+        fl();
+      }
       g.items.forEach(it => { beamed.add(it.i); beamInfo.set(it.i, { down, beamY }); });
       }
     }
@@ -2953,6 +2966,7 @@ function drawStaffSystem(secIdx, sec, sys, barNo, opts){
         if (!bi){
           if (n.dur === "e") s += down ? svgFlagDown(sx, end)  : svgFlag(sx, end);
           if (n.dur === "s") s += down ? svgFlagDown2(sx, end) : svgFlag2(sx, end);
+          if (n.dur === "d") s += down ? svgFlagDown3(sx, end) : svgFlag3(sx, end);
         }
       }
 
@@ -3043,7 +3057,7 @@ function drawStaffSystem(secIdx, sec, sys, barNo, opts){
 // VexFlow draws into a live SVG and measures it, so each line is drawn in a
 // hidden host and its markup taken. The result is cached per line: render()
 // runs on every cursor move, and only the overlays change with the cursor.
-const VXD = { w:"w", h:"h", q:"q", e:"8", s:"16" };
+const VXD = { w:"w", h:"h", q:"q", e:"8", s:"16", d:"32" };
 const VX_FONT = "system-ui, -apple-system, sans-serif";
 let vxHost = null;
 const vxCache = new Map();
@@ -7035,7 +7049,7 @@ function deleteNote(){
 // Largest duration that fits in v quarter-notes.
 function fitDur(v){
   for (const d of DUR_ORDER) if (DUR[d] <= v + 1e-9) return d;
-  return "s";
+  return "d";
 }
 
 // Append one empty bar to the current section: first complete whatever bar is
@@ -7381,7 +7395,7 @@ function placeStickies(){
    the key signature, as it would on the page: in F, b is B flat. Like a typed
    fret it fills the slot under the cursor and stays there, so # b = and the
    octave keys still act on it; Space moves on. */
-const NAME_DUR = { "1":"w", "2":"h", "4":"q", "8":"e", "6":"s" };
+const NAME_DUR = { "1":"w", "2":"h", "4":"q", "8":"e", "6":"s", "3":"d" };
 let nameLast = null;      // the note a letter just wrote: { sec, i, letter, nat, alt }
 
 function setEntryMode(m){
@@ -7521,7 +7535,7 @@ function nameKey(e, k){
 
 const NOTE_KEYS = new Set([
   "0","1","2","3","4","5","6","7","8","9",
-  "w","h","q","e","s",".",
+  "w","h","q","e","s","d",".",
   "r","R","t","T","n","N","l","L","c","C",
   "m","M","i","I","a","A","[","]","(","x","X","-","_","T","v","V","Enter","Backspace","Delete"
 ]);
@@ -7936,7 +7950,7 @@ $("#editpad").addEventListener("click", e => {
   if (p === "del")         return deleteNote();
   if (p === "dot")         return toggleDot();
   if (p === "dur"){
-    const order = ["q", "e", "s", "h", "w"];
+    const order = ["q", "e", "s", "d", "h", "w"];
     const cur = (curNote() || entry).dur;
     return setDur(order[(order.indexOf(cur) + 1) % order.length] || "q");
   }
@@ -9252,15 +9266,15 @@ function readGpif(xml){
 }
 
 // ---- one track of either into a Threeline song
-const GP_TICKS = { 1: 3840, 2: 1920, 4: 960, 8: 480, 16: 240 };
-const GP_DUR = { 1: "w", 2: "h", 4: "q", 8: "e", 16: "s" };
+const GP_TICKS = { 1: 3840, 2: 1920, 4: 960, 8: 480, 16: 240, 32: 120 };
+const GP_DUR = { 1: "w", 2: "h", 4: "q", 8: "e", 16: "s", 32: "d" };
 
 // a stretch of time as rests, longest first
 function restsFor(ticks){
   const out = [];
-  for (const [dur, t] of [["w", 3840], ["h", 1920], ["q", 960], ["e", 480], ["s", 240]])
+  for (const [dur, t] of [["w", 3840], ["h", 1920], ["q", 960], ["e", 480], ["s", 240], ["d", 120]])
     for (; ticks >= t - 1; ticks -= t){
-      if (ticks >= t * 1.5 - 1 && dur !== "s"){ out.push({ dur, dots: 1, rest: true }); ticks -= t / 2; }
+      if (ticks >= t * 1.5 - 1 && dur !== "d"){ out.push({ dur, dots: 1, rest: true }); ticks -= t / 2; }
       else out.push({ dur, dots: 0, rest: true });
     }
   return out;
@@ -9278,7 +9292,7 @@ function songFromGp(score, ti, name){
     if (!sec || bar.marker){ sec = newSection(bar.marker || ""); sections.push(sec); }
     const want = Math.round(3840 * bar.num / bar.den);
     const notes = [];
-    let owed = 0;                                   // what is left of a 16th standing in for very short notes
+    let owed = 0;                                   // what is left of a 32nd standing in for very short notes
     for (const b of score.beats(ti, bi)){
       if (b.empty || b.grace) continue;
       let ticks = (3840 / b.value) * (2 - Math.pow(0.5, b.dots));
@@ -9287,14 +9301,14 @@ function songFromGp(score, ti, name){
         ticks = ticks * b.tup[1] / b.tup[0];
         if (b.tup[0] * 2 === b.tup[1] * 3) tup = 3; else report.tuplets++;
       }
-      // Threeline writes nothing shorter than a 16th: a run of 32nds becomes 16ths,
+      // Threeline writes nothing shorter than a 32nd: a run of 64ths becomes 32nds,
       // each taking the first note that falls in it
-      if (b.value > 16){
+      if (b.value > 32){
         if (owed >= ticks - 0.5){ owed -= ticks; report.merged++; continue; }
-        owed = Math.max(0, 240 - ticks);
+        owed = Math.max(0, 120 - ticks);
       } else owed = 0;
-      const dur = GP_DUR[Math.min(16, b.value)];
-      const n = { dur, dots: b.value > 16 ? 0 : Math.min(2, b.dots), tup, rest: b.rest };
+      const dur = GP_DUR[Math.min(32, b.value)];
+      const n = { dur, dots: b.value > 32 ? 0 : Math.min(2, b.dots), tup, rest: b.rest };
       if (!b.rest){
         const ns = b.notes.filter(x => x.string >= 0 && x.string < tun.length).sort((a, c) => a.string - c.string);
         if (!ns.length){ n.rest = true; report.offNeck += b.notes.length; }
@@ -9424,7 +9438,7 @@ async function importGp(bytes, name){
 
   const tr = score.tracks[ti], r = read.report;
   const bits = [`the ${tr.name ? "“" + tr.name + "” " : ""}track, ${tr.tuning.length}-string: ` + r.notes + (r.notes === 1 ? " note" : " notes")];
-  if (r.merged) bits.push(r.merged + " notes shorter than a 16th folded into 16ths");
+  if (r.merged) bits.push(r.merged + " notes shorter than a 32nd folded into 32nds");
   if (r.tuplets) bits.push(r.tuplets + " notes in tuplets other than triplets written as plain notes");
   if (r.pickup) bits.push("the pickup written as a full first bar, rests before it");
   if (r.fitted) bits.push(r.fitted + (r.fitted === 1 ? " bar" : " bars") + " evened out to add up");
