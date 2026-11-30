@@ -275,6 +275,11 @@
   .tuner.entering .tuenterrow b::after{ content:" ●"; color:#d04a2f }
   .tuentered{ font-size:12.5px; margin-top:3px; font-variant-numeric:tabular-nums }
   .tuentered:empty{ display:none }
+  .turec{ display:flex; gap:6px; margin-top:8px }
+  .turec .fld{ flex:1; min-width:0 }
+  .turec #btnRec.on{ background:#d04a2f; border-color:#d04a2f; color:#fff }
+  #tnRecMsg{ margin-top:4px }
+  #tnRecMsg:empty{ display:none }
   @media print{ .tuner{ display:none !important } }       /* display:flex above would otherwise beat the hidden attribute */
   #saveState{white-space:nowrap;font-variant-numeric:tabular-nums}
   #saveState.dirty{color:#9a6b12;font-weight:600}
@@ -932,6 +937,14 @@
       <label class="tuenterrow"><input type="checkbox" id="tnEnter"> <b>Enter notes by playing</b></label>
       <div class="muted" id="tnEnterHint"></div>
       <div class="tuentered" id="tnEntered"></div>
+      <div class="turec">
+        <button class="btn" id="btnRec" title="A bar of count-in, then play along with the click. Stop writes the take from the start of the bar the cursor is in, with the note lengths taken from when you played.">● Record</button>
+        <select class="fld" id="tnGrid" title="The shortest note the take is snapped to">
+          <option value="8">8ths</option><option value="16">16ths</option><option value="8t">8th triplets</option>
+        </select>
+        <button class="btn" id="btnCal" title="Measure the delay between the click and the editor hearing you: twelve clicks, pluck along with each">Calibrate</button>
+      </div>
+      <div class="muted" id="tnRecMsg"></div>
     </div>
     <div class="row" style="margin-top:10px"><label>Input</label>
       <select class="fld" id="tnDev" title="Which input to listen to. With an audio interface, plug the bass into its instrument input (Hi-Z) — both of its inputs are listened to, and the one with the bass on it is used." style="flex:1;min-width:0"></select></div>
@@ -10207,6 +10220,7 @@ function tunerClose(){
 }
 
 function tunerStop(){
+  if (rec){ const r = rec; rec = null; clearInterval(r.timer); try { r.out.disconnect(); } catch(e){} }
   if (!tuner) return;
   clearInterval(tuner.timer);
   if (tuner.stream) for (const t of tuner.stream.getTracks()) t.stop();
@@ -10458,7 +10472,7 @@ function listenStep(st, ch, steady, now){
   const lvlNow = Math.max(L[2], L[3]), lvlBefore = Math.min(L[0], L[1]);
   const hiNow = Math.max(H[2], H[3]), hiBefore = Math.min(H[0], H[1]);
   const fresh = now - e.lastOnset < 90;          // the same attack is still in view
-  if (!listenOn || !listenCanEnter()){ e.phase = "idle"; return; }
+  if (!(listenOn || rec) || !listenCanEnter()){ e.phase = "idle"; return; }
 
   // An attack: the level jumps, or — over a note still ringing — the bright
   // click of the new one does while the level at least rises.
@@ -10467,6 +10481,18 @@ function listenStep(st, ch, steady, now){
     (lvlNow > 1.15 * lvlBefore && hiNow > 3 * hiBefore + 0.0004));
   if (attack){
     e.phase = "wait"; e.at = now; e.reads = []; e.lastOnset = now; e.legato = [];
+    // when, to the sample: the first moment the signal that gave the attack
+    // away is halfway from where it was to where it went
+    const jump = lvlNow > 2 * lvlBefore + 0.002;
+    const b = jump ? ch.rbuf : ch.hbuf, lo = jump ? lvlBefore : hiBefore, hiv = jump ? lvlNow : hiNow;
+    const thr = Math.pow(lo + (hiv - lo) * 0.5, 2), w = 64, q = b.length >> 2;
+    let acc = 0, idx = b.length - 1;
+    for (let i = q - w; i < b.length; i++){
+      acc += b[i] * b[i];
+      if (i >= q) { acc -= b[i - w] * b[i - w]; if (acc / w > thr){ idx = i - (w >> 1); break; } }
+    }
+    e.t = st.ctx.currentTime - (b.length - idx) / st.ctx.sampleRate;
+    listenAttack(e.t);
   }
   const short = () => {
     const p = detectPitch(ch.buf.subarray(ch.buf.length - 4096), st.ctx.sampleRate);
@@ -10485,12 +10511,12 @@ function listenStep(st, ch, steady, now){
     if (n >= 2 && Math.abs(e.reads[n - 1] - e.reads[n - 2]) < 0.35){
       const midi = Math.round((e.reads[n - 1] + e.reads[n - 2]) / 2);
       e.phase = "hold"; e.held = midi; e.legato = [];
-      listenEnter(midi);
+      listenNote(midi, e.t);
     }
     return;
   }
   if (e.phase === "hold"){
-    if (lvl < LISTEN_GATE * 0.6){ e.phase = "idle"; e.held = null; return; }
+    if (lvl < LISTEN_GATE * 0.6){ e.phase = "idle"; e.held = null; listenOff(st.ctx.currentTime - 0.03); return; }
     // A new pitch with no attack: a hammer-on, a pull-off, the end of a slide.
     // It has to sit on a semitone for three readings (~40 ms) — a slide on its
     // way through is between them, and leaves nothing behind.
@@ -10502,9 +10528,300 @@ function listenStep(st, ch, steady, now){
     if (e.legato.length === 3 && Math.max(...e.legato) - Math.min(...e.legato) < 0.25){
       const midi = Math.round(e.legato[2]);
       e.held = midi; e.legato = [];
-      listenEnter(midi);
+      listenNote(midi, st.ctx.currentTime - 0.075);      // it began about three readings and half a window ago
     }
   }
+}
+
+/* ---- Recording: lengths from the timing --------------------------------------
+
+   Record plays a bar of count-in and then a click at the song's tempo (times
+   the speed setting), and keeps what is heard: each note's start, and where the
+   sound stopped. Stop turns the take into notes: the starts snapped to a grid
+   (8ths, 16ths or 8th triplets), each note lasting until the next one starts —
+   or, if the sound stopped clearly before, until there, with a rest after.
+   Swing is taken out first, so swung 8ths come back as plain 8ths. Then it is
+   cut into bars of the metre, tied over bar lines, and written from the start
+   of the bar the cursor is in, over what was there. Chord symbols and bar
+   settings (repeats, line breaks, a metre change) stay where they were.
+
+   The delay between the click and the editor hearing the note — the speaker's,
+   the interface's, the analysis' — is measured once with Calibrate and kept. */
+
+const REC_LAT_KEY = "threeline-rec-delay", REC_GRID_KEY = "threeline-rec-grid";
+const TICKS = 24;                                    // per quarter: 16ths, 32nds and triplets all land on whole ticks
+let rec = null;
+
+const recLatency = () => { const v = +(localStorage.getItem(REC_LAT_KEY) || NaN); return v >= 0 && v <= 0.5 ? v : 0.03; };
+const recGrid = () => { const g = localStorage.getItem(REC_GRID_KEY); return g === "8" || g === "8t" ? g : "16"; };
+
+function listenNote(midi, t){
+  if (rec){
+    if (rec.phase === "take" && t !== undefined){ rec.notes.push({ t, midi }); recStatus(); }
+    return;
+  }
+  listenEnter(midi);
+}
+function listenAttack(t){ if (rec && rec.phase === "cal") rec.hits.push(t); }
+function listenOff(t){ if (rec && rec.phase === "take" && t !== null) rec.offs.push(t); }
+
+// The inverse of swingAt: from where a note was played back to where it is written.
+function swingInv(y, sig){
+  const P = swingPeriod(sig);
+  if (!P) return y;
+  const r = SWING_FEEL[song.swingFeel] || SWING_FEEL.triplet;
+  const k = Math.floor(y / P + 1e-9), f = y - k * P, h = P / 2;
+  return k * P + (f < P * r ? f / (2 * r) : h + (f - P * r) / (2 * (1 - r)));
+}
+
+function recClickOut(){
+  const ctx = ac();
+  const g = ctx.createGain(); g.gain.value = 1; g.connect(ctx.destination);
+  return g;
+}
+
+function recStart(){
+  if (rec || !tuner) return;
+  if (!listenCanEnter()){ listenSync(); return; }
+  const ctx = ac();
+  const sec = curSection();
+  const bars = measuresOf(sec);
+  // the take starts at the start of the bar the cursor is in, or after the last
+  let b = bars.findIndex(m => m.idx.indexOf(cursor.i) >= 0);
+  const full = m => m.idx.reduce((a, i) => a + noteBeats(sec.notes[i]), 0) >= measureCapacity(m.sig) - 1e-9;
+  let startIdx, sig;
+  if (b < 0 || !bars[b].idx.length){
+    const last = bars[bars.length - 1];
+    sig = last && last.idx.length && !full(last) ? last.sig : (last && last.idx.length ? last.sig : sigAtCursor());
+    startIdx = sec.notes.length;
+    if (last && last.idx.length && !full(last)) startIdx = last.idx[0];   // finish the bar that was begun
+  } else { sig = bars[b].sig; startIdx = bars[b].idx[0]; }
+  const spb = 60 / ((song.tempo || 90) * playRate);
+  const cap = measureCapacity(sig), step = beamUnit(sig);
+  const t0 = ctx.currentTime + 0.25 + cap * spb;       // the first downbeat after a bar of count-in
+  rec = { phase: "count", ctx, sec: song.sections.indexOf(sec), startIdx, sig, cap, step, spb, t0,
+          grid: recGrid(), notes: [], offs: [], out: recClickOut(), next: -cap, timer: 0 };
+  rec.timer = setInterval(recPump, 25);
+  recPump();
+  listenSync();
+}
+
+// clicks a little ahead of time, and the count-in turning into the take
+function recPump(){
+  const r = rec;
+  if (!r) return;
+  const now = r.ctx.currentTime;
+  if (r.phase === "cal"){
+    while (r.next < r.count && r.t0 + r.next * r.gap < now + 0.2){
+      click(r.ctx, r.t0 + r.next * r.gap, r.next % 4 === 0, r.out); r.next++;
+    }
+    if (now > r.t0 + r.count * r.gap + 0.3) calFinish();
+    else $("#tnRecMsg").textContent = `Pluck along with the clicks — ${Math.max(0, r.count - Math.ceil((now - r.t0) / r.gap))} to go`;
+    return;
+  }
+  while (r.t0 + r.next * r.spb < now + 0.2){          // r.next counts in quarters from the take's start
+    const q = r.next, inBar = ((q % r.cap) + r.cap) % r.cap;
+    click(r.ctx, r.t0 + q * r.spb, inBar < 1e-6, r.out);
+    // the next beat of this bar, or the next bar's downbeat
+    const nb = inBar + r.step;
+    r.next = nb < r.cap - 1e-6 ? q + r.step : q - inBar + r.cap;
+  }
+  if (r.phase === "count" && now >= r.t0 - 0.05) r.phase = "take";
+  if (r.phase === "take" && now - r.t0 > 600) recStop();            // ten minutes is plenty
+  recStatus();
+}
+
+function recStatus(){
+  const r = rec, el = $("#tnRecMsg");
+  if (!r || r.phase === "cal") return;
+  const now = r.ctx.currentTime;
+  if (r.phase === "count"){
+    const left = Math.ceil((r.t0 - now) / (r.spb * r.step));
+    el.textContent = "Count-in… " + Math.max(1, left);
+  } else {
+    const bar = Math.floor((now - r.t0) / (r.spb * r.cap)) + 1;
+    el.textContent = `● Recording — bar ${bar} · ${r.notes.length} note${r.notes.length === 1 ? "" : "s"}`;
+  }
+}
+
+function recStop(){
+  const r = rec;
+  if (!r) return;
+  clearInterval(r.timer);
+  try { r.out.disconnect(); } catch(e){}
+  rec = null;
+  listenSync();
+  if (r.phase === "cal") return;
+  if (r.phase !== "take" || !r.notes.length){ $("#tnRecMsg").textContent = "Nothing was recorded."; return; }
+  const got = recWrite(r, r.ctx.currentTime);
+  $("#tnRecMsg").textContent = got ? `Written: ${got.notes} notes in ${got.bars} bar${got.bars === 1 ? "" : "s"}.` : "Nothing was recorded.";
+}
+
+// From a time on the audio clock to a written position, in ticks from the take's start.
+function recTick(r, t){
+  const x = (t - recLatency() - r.t0) / r.spb;                  // quarters, as played
+  const bar = Math.floor(x / r.cap);
+  const pos = bar * r.cap + swingInv(x - bar * r.cap, r.sig);   // as written
+  return pos * TICKS;
+}
+
+function recWrite(r, stopT){
+  const g = { "8": TICKS / 2, "16": TICKS / 4, "8t": TICKS / 3 }[r.grid];
+  const capT = Math.round(r.cap * TICKS);
+  const snap = x => Math.round(x / g) * g;
+
+  // starts, snapped; two on one grid point keep the first
+  const starts = [];
+  for (const n of r.notes){
+    let at = snap(recTick(r, n.t));
+    if (at < 0) { if (at > -g) at = 0; else continue; }
+    if (starts.length && at <= starts[starts.length - 1].at) continue;
+    starts.push({ at, midi: n.midi });
+  }
+  if (!starts.length) return null;
+  const offs = r.offs.map(t => recTick(r, t)).sort((a, b) => a - b);
+  const stopAt = Math.max(snap(recTick(r, stopT)), starts[starts.length - 1].at + g);
+  let endT = Math.ceil(stopAt / capT) * capT;
+
+  // what is being written over: chord symbols by position, bar settings by bar
+  const sec = song.sections[r.sec];
+  const old = sec.notes;
+  const chords = new Map(), barFlags = new Map();
+  let pos = 0, cut = r.startIdx;
+  while (cut < old.length && pos < endT){
+    const n = old[cut];
+    if (n.chord) chords.set(snap(pos), n.chord);
+    if (pos % capT === 0){
+      const f = {};
+      for (const k of ["sig", "brk", "pageBrk", "repStart", "repEnd", "repTimes", "ending"]) if (n[k]) f[k] = n[k];
+      if (Object.keys(f).length) barFlags.set(pos, f);
+    }
+    pos += Math.round(noteBeats(n) * TICKS);
+    cut++;
+  }
+  if (pos > endT) endT = Math.ceil(pos / capT) * capT;        // a long note sticking out is covered, as rests
+
+  // segments: each note to the next start, or to where its sound stopped
+  const segs = [];
+  let at = 0;
+  starts.forEach((st, k) => {
+    if (st.at > at) segs.push({ s: at, e: st.at, midi: null });
+    const next = k + 1 < starts.length ? starts[k + 1].at : endT;
+    let end = Math.min(next, endT);
+    const off = offs.find(o => o > st.at + g / 2 && o < next - g / 2);
+    if (off !== undefined) end = Math.max(st.at + g, snap(off));
+    segs.push({ s: st.at, e: end, midi: st.midi });
+    at = end;
+  });
+  if (at < endT) segs.push({ s: at, e: endT, midi: null });
+
+  // cut at bar lines and chord positions, then into written values
+  const cuts = new Set([...chords.keys()]);
+  for (let b = capT; b < endT; b += capT) cuts.add(b);
+  const out = [];
+  const hand = handNow();                        // from the notes before the take
+  const handAt = { frets: hand.frets.slice(), string: hand.string, last: hand.last };
+  for (const sg of segs){
+    const pts = [sg.s, ...[...cuts].filter(c => c > sg.s && c < sg.e).sort((a, b) => a - b), sg.e];
+    let spot = null;
+    if (sg.midi !== null){
+      spot = placeMidi(sg.midi, handAt);
+      if (spot.fret > 0){ handAt.frets = [spot.fret, ...handAt.frets].slice(0, 3); handAt.last = spot.fret; }
+      handAt.string = spot.string;
+    }
+    const pieces = [];
+    for (let k = 0; k + 1 < pts.length; k++){
+      const barStart = Math.floor(pts[k] / capT) * capT;
+      for (const v of recValues(pts[k] - barStart, pts[k + 1] - barStart, r.grid, capT, r.step, sg.midi === null))
+        pieces.push({ ...v, at: pts[k] + 0 });
+    }
+    // positions of each piece, for chords and bar settings
+    let p = sg.s;
+    pieces.forEach((v, k) => {
+      const n = newNote({ dur: v.dur, dots: v.dots, tup: v.tup, rest: sg.midi === null,
+                          string: spot ? spot.string : entry.string, fret: spot ? spot.fret : 0,
+                          tie: sg.midi !== null && k < pieces.length - 1 });
+      if (chords.has(p)) n.chord = chords.get(p);
+      if (barFlags.has(p)) Object.assign(n, barFlags.get(p));
+      out.push(n);
+      p += v.ticks;
+    });
+  }
+
+  pushUndo();
+  sec.notes.splice(r.startIdx, cut - r.startIdx, ...out);
+  cursor = { sec: r.sec, i: r.startIdx + out.length };
+  selAnchor = null; pendingFret = null;
+  render();
+  const notes = segs.filter(x => x.midi !== null).length;
+  say(`Recorded ${notes} note${notes === 1 ? "" : "s"} in ${endT / capT} bar${endT / capT === 1 ? "" : "s"}, on a grid of ${
+      { "8": "8ths", "16": "16ths", "8t": "8th triplets" }[r.grid]}. ⌘Z takes the take back out.`);
+  return { notes, bars: endT / capT };
+}
+
+// A stretch of a bar, [s, e) in ticks from the bar's start, as written values.
+// The largest value that fits and stands where such a value may stand: a note
+// may start on its own half (a quarter on an "and", as syncopation is written),
+// a rest only on its own beat, so the beats stay visible in the silences. A dot
+// only where it finishes the stretch, so nothing breaks up into odd pieces.
+// With the triplet grid any part of a beat that is not the whole beat is
+// triplet 8ths, three to a beat, so their brackets close.
+const REC_VALUES = [
+  { ticks: 96, dur: "w", dots: 0, note: 96, rest: 96 }, { ticks: 72, dur: "h", dots: 1, note: 24, rest: 48 },
+  { ticks: 48, dur: "h", dots: 0, note: 24, rest: 48 }, { ticks: 36, dur: "q", dots: 1, note: 12, rest: 24 },
+  { ticks: 24, dur: "q", dots: 0, note: 12, rest: 24 }, { ticks: 18, dur: "e", dots: 1, note: 6, rest: 12 },
+  { ticks: 12, dur: "e", dots: 0, note: 6, rest: 12 },  { ticks: 9,  dur: "s", dots: 1, note: 3, rest: 6 },
+  { ticks: 6,  dur: "s", dots: 0, note: 3, rest: 6 },   { ticks: 3,  dur: "d", dots: 0, note: 3, rest: 3 }
+];
+function recValues(s, e, grid, capT, step, isRest){
+  const out = [];
+  const beat = Math.round(step * TICKS);
+  const kind = isRest ? "rest" : "note";
+  const straight = (a, b) => {
+    while (a < b){
+      const v = REC_VALUES.find(x => x.ticks <= b - a && a % x[kind] === 0
+                                 && (!x.dots || a + x.ticks === b)
+                                 && (x.ticks < 96 || (a === 0 && capT >= 96)))
+             || REC_VALUES[REC_VALUES.length - 1];
+      out.push({ ticks: v.ticks, dur: v.dur, dots: v.dots, tup: 0 });
+      a += v.ticks;
+    }
+  };
+  const trip = (a, b) => { for (; a < b; a += 8) out.push({ ticks: 8, dur: "e", dots: 0, tup: 3 }); };
+  if (grid !== "8t" || beat !== TICKS){ straight(s, e); return out; }
+  while (s < e){
+    const beatEnd = (Math.floor(s / beat) + 1) * beat;
+    if (s % beat !== 0 || e < beatEnd){ const b = Math.min(e, beatEnd); trip(s, b); s = b; }
+    else { const b = s + Math.floor((e - s) / beat) * beat; straight(s, b); s = b; }
+  }
+  return out;
+}
+
+// Calibrate: twelve clicks to pluck along with; the delay is the middle of how
+// late each pluck was heard against its click.
+function calStart(){
+  if (rec || !tuner) return;
+  const ctx = ac();
+  rec = { phase: "cal", ctx, t0: ctx.currentTime + 0.6, gap: 0.6, count: 12, next: 0, hits: [], out: recClickOut(), timer: 0 };
+  rec.timer = setInterval(recPump, 25);
+  listenSync();
+}
+function calFinish(){
+  const r = rec;
+  const d = [];
+  for (const h of r.hits){
+    const k = Math.round((h - r.t0) / r.gap);
+    if (k < 0 || k >= r.count) continue;
+    const off = h - (r.t0 + k * r.gap);
+    if (Math.abs(off) < 0.25) d.push(off);
+  }
+  recStop();
+  if (d.length < 5){ $("#tnRecMsg").textContent = `Heard ${d.length} plucks on the clicks — that is too few to go by. Try again, one pluck per click.`; return; }
+  d.sort((a, b) => a - b);
+  const lat = Math.max(0, Math.min(0.5, d[d.length >> 1]));
+  localStorage.setItem(REC_LAT_KEY, lat.toFixed(3));
+  $("#tnRecMsg").textContent = `Delay measured: ${Math.round(lat * 1000)} ms, from ${d.length} plucks. Kept for next time.`;
+  listenSync();
 }
 
 function listenCanEnter(){ return !musicLocked() && !isRefSection(); }
@@ -10534,13 +10851,26 @@ function listenSync(){
   box.disabled = !can;
   if (!can && box.checked && musicLocked()){ box.checked = false; }
   listenOn = box.checked && can;
-  $("#tunerPanel").classList.toggle("entering", listenOn);
+  $("#tunerPanel").classList.toggle("entering", listenOn || !!rec);
+  const rb = $("#btnRec");
+  rb.disabled = !tuner || !listenCanEnter() || (rec && rec.phase === "cal");
+  rb.classList.toggle("on", !!rec && rec.phase !== "cal");
+  rb.textContent = rec && rec.phase !== "cal" ? "■ Stop" : "● Record";
+  $("#btnCal").disabled = !tuner || !!rec;
+  $("#tnGrid").disabled = !!rec;
+  $("#tnGrid").value = recGrid();
+  $("#btnCal").title = `Measure the delay between the click and the editor hearing you: twelve clicks, pluck along with each. Now: ${Math.round(recLatency() * 1000)} ms${localStorage.getItem(REC_LAT_KEY) ? "" : " (a guess)"}.`;
   $("#tnEnterHint").textContent = musicLocked() ? "Switch to Edit to enter notes by playing."
     : isRefSection() ? "The cursor is in a repeat of another section — move to one with its own notes."
+    : rec && rec.phase === "cal" ? "Pluck once on each click."
+    : rec ? "Play along with the click. Stop writes the take from the start of the cursor's bar, over what is there."
     : listenOn ? `Each note goes in at the cursor, at the length there (${DUR_LABEL[entry.dur] || entry.dur} past the end). Set lengths afterwards; ⌘Z takes a note back.`
-    : "Play a note and it is written at the cursor.";
+    : "Tick it to write each note at the cursor as you play — or Record a take with the click, for the lengths too.";
 }
 
+$("#btnRec").addEventListener("click", () => rec ? recStop() : recStart());
+$("#btnCal").addEventListener("click", calStart);
+$("#tnGrid").addEventListener("change", e => localStorage.setItem(REC_GRID_KEY, e.target.value));
 $("#tnEnter").addEventListener("change", () => { listenSync(); if (listenOn) $("#tnEntered").textContent = ""; });
 $("#btnTuner").addEventListener("click", () => $("#tunerPanel").hidden ? tunerOpen() : tunerClose());
 $("#btnTunerClose").addEventListener("click", tunerClose);
