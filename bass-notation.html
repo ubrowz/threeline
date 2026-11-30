@@ -77,6 +77,9 @@
     font-size:13.5px;color:var(--ink);font-variant-numeric:tabular-nums;
   }
   .songhead .tempo svg{display:block}
+  .songhead .tempo + .swingmark{margin-left:22px}
+  .songhead .swingmark .sw{font-style:italic}
+  .songhead .swingmark svg{margin:-8px 0 0}   /* the bracket rides above; the notes line up with the tempo's */
   .section{margin:0 0 26px}
   .sectionhead{
     font-size:13.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
@@ -549,6 +552,18 @@
         <div class="row"><label>Tempo</label>
           <input class="fld" type="number" id="fTempo" title="Beats per minute, used when the editor plays the line back" min="30" max="300" step="1" style="flex:0 0 72px">
           <span class="muted">bpm</span>
+        </div>
+        <div class="row"><label>Swing</label>
+          <select class="fld" id="fSwing" title="Written straight, played long–short. Swung 8ths split each beat, swung 16ths each half-beat; the marking goes above the music and playback, click and drums follow it. Metres counted in eighths, like 6/8, are left as they are." style="flex:1 1 0">
+            <option value="off">straight</option>
+            <option value="8">8ths</option>
+            <option value="16">16ths</option>
+          </select>
+          <select class="fld" id="fSwingFeel" title="How long the long note is. Triplet is what the marking says (2:1); players often swing lighter at fast tempos and in funk, heavier in a slow shuffle." style="flex:1 1 0">
+            <option value="light">light</option>
+            <option value="triplet">triplet</option>
+            <option value="heavy">heavy</option>
+          </select>
         </div>
         <div class="row row--editkey"><label>Key</label>
           <select class="fld" id="fKeyEdit" title="Key of the piece. Sets the key signature and how notes are spelled on the staff. Saved with the song; the tab is unaffected."></select>
@@ -1316,6 +1331,26 @@ function measureCapacity(sig){ const t = theSig(sig); return t.beats * 4 / t.uni
 // Eighth-based metres beam in threes, so 6/8 and 12/8 come out as usual and an
 // odd one like 7/8 as 3+3+1 — not every player's grouping, but readable.
 function beamUnit(sig){ return theSig(sig).unit === 8 ? 1.5 : 1; }
+
+// Swing. The page keeps the notes straight and the marking above it says how to
+// play them: in swung 8ths each beat is split long–short, in swung 16ths each
+// half-beat is. `swingAt` bends a position in a bar (in quarters) onto where it
+// is actually played. The beat (or half-beat) lines stay put; only what lies
+// between them moves, so the click and the downbeats never shift. A metre
+// counted in eighths (6/8, 7/8) is already in threes and is left alone.
+const SWING_FEEL = { light: 0.6, triplet: 2 / 3, heavy: 0.75 };
+function swingPeriod(sig){
+  if (!song || (song.swing !== "8" && song.swing !== "16")) return 0;
+  if (theSig(sig).unit === 8) return 0;
+  return song.swing === "16" ? 0.5 : 1;
+}
+function swingAt(x, sig){
+  const P = swingPeriod(sig);
+  if (!P) return x;
+  const r = SWING_FEEL[song.swingFeel] || SWING_FEEL.triplet;
+  const k = Math.floor(x / P + 1e-9), f = x - k * P, h = P / 2;
+  return k * P + (f < h ? f * 2 * r : P * r + (f - h) * 2 * (1 - r));
+}
 function sameSig(a, b){ return !!a && !!b && a.beats === b.beats && a.unit === b.unit; }
 function sigText(sig){ const t = theSig(sig); return `${t.beats}/${t.unit}`; }
 function parseSig(text){
@@ -3665,6 +3700,29 @@ function tempoMark(){
        + `<span>= ${bpm}</span></div>`;
 }
 
+// The swing marking: two straight notes = the long–short pair they are played
+// as, under a triplet bracket. 8ths: ♫ = ♩ ♪; 16ths the same a level down.
+function swingMark(){
+  if (song.swing !== "8" && song.swing !== "16") return "";
+  const six = song.swing === "16";
+  const head = x => `<ellipse cx="${x}" cy="22" rx="3.5" ry="2.7" transform="rotate(-20 ${x} 22)" fill="currentColor"/>`;
+  const stem = x => `<rect x="${x}" y="10" width="1.05" height="12" fill="currentColor"/>`;
+  const beam = (x1, x2, y) => `<rect x="${x1}" y="${y}" width="${x2 - x1}" height="2.4" fill="currentColor"/>`;
+  const flag = x => `<path d="M${x + 1.05} 10c.4 2.6 4.6 4.2 3.5 8.6c-.2-2.4-1.6-3.6-3.5-4.2z" fill="currentColor"/>`;
+  let g = head(4.1) + stem(7.1) + head(14.1) + stem(17.1) + beam(7.1, 18.15, 10);  // the straight pair
+  if (six) g += beam(7.1, 18.15, 13.6);
+  g += `<rect x="24" y="15" width="6" height="1.1" fill="currentColor"/><rect x="24" y="18" width="6" height="1.1" fill="currentColor"/>`;
+  if (six)    // an 8th and a 16th, beamed, with the 16th's stub
+    g += head(38.1) + stem(41.1) + head(49.6) + stem(52.6) + beam(41.1, 53.65, 10) + beam(48.6, 53.65, 13.6);
+  else        // a quarter and a flagged 8th
+    g += head(38.1) + stem(41.1) + head(49.6) + stem(52.6) + flag(52.6);
+  g += `<path d="M35 7V3.5H42M50 3.5H57V7" stroke="currentColor" stroke-width="0.9" fill="none"/>`
+     + `<text x="46" y="7" font-size="8.5" font-style="italic" text-anchor="middle" fill="currentColor">3</text>`;
+  const word = { light: "Light swing", heavy: "Heavy swing" }[song.swingFeel] || "Swing";
+  return `<div class="tempo swingmark"><span class="sw">${word}</span>`
+       + `<svg viewBox="0 0 60 26" width="60" height="26" role="img" aria-label="${word}: ${six ? "16ths" : "8ths"} played as a triplet">${g}</svg></div>`;
+}
+
 function render(){
   refreshMetrics();
   $("#fOct").disabled = !showNames();   // with no name row, octaves have nothing to show on
@@ -3688,6 +3746,7 @@ function scoreHtml(){
   html += `<div class="songhead"><div class="t">${esc(song.title || "Untitled")}</div>`;
   if (song.artist) html += `<div class="a">${esc(song.artist)}</div>`;
   if (song.showTempo !== false) html += tempoMark();
+  html += swingMark();
   html += `</div>`;
 
   let barNo = 1;                 // counts on across sections, references excepted
@@ -4090,7 +4149,21 @@ function timeline(){
     // up — a reference has nothing drawn of its own to follow.
     const ns = song.sections[from].notes;
     const bars = splitMeasures(ns, sigAt(from));
-    const emit = b => { for (const i of bars[b].idx) out.push({ si: from, i, n: ns[i] }); };
+    // Each entry also carries where it sits in its bar, for swing. A tuplet
+    // keeps its own even spacing: only its two ends are swung (see playPos).
+    const runOf = new Map();
+    for (const r of tupletRuns(ns)) for (let j = r.from; j <= r.to; j++) runOf.set(j, r);
+    const emit = b => {
+      const sig = bars[b].sig, at = new Map();
+      let pos = 0;
+      for (const i of bars[b].idx){ at.set(i, pos); pos += noteBeats(ns[i]); }
+      for (const i of bars[b].idx){
+        const r = runOf.get(i);
+        const run = r && at.has(r.from) && at.has(r.to)
+          ? [at.get(r.from), at.get(r.to) + noteBeats(ns[r.to])] : null;
+        out.push({ si: from, i, n: ns[i], pos: at.get(i), sig, run });
+      }
+    };
 
     const headOf = b => (bars[b].idx.length ? ns[bars[b].idx[0]] : null);
     const endingOf = b => ((headOf(b) || {}).ending || 0);
@@ -4147,7 +4220,12 @@ function buildPlan(fromK, toK, rate){
   const spb = 60 / ((song.tempo || 90) * (rate === undefined ? playRate : rate));
   const tl = timeline();
   const events = [], steps = [];
-  let t = 0;
+  let t = 0, q = 0, end = 0;
+  // q counts straight quarters from the start of the range; the times are
+  // swung from it, measured so the first note still lands at zero
+  const shift = tl[fromK] ? rangeShift(tl[fromK]) : 0;
+  const startT = (e, at) => (at - e.pos + playPos(e, e.pos) + shift) * spb;
+  const endT   = (e, at) => (at - e.pos + playPos(e, e.pos + noteBeats(e.n)) + shift) * spb;
   // notes a slur carries on into (all but its first), per section — a wind
   // voice joins these without a fresh start
   const slurredIn = new Map();
@@ -4163,16 +4241,17 @@ function buildPlan(fromK, toK, rate){
 
   for (let k = fromK; k <= toK && k < tl.length; k++){
     const { si, i, n } = tl[k];
-    const dur = noteBeats(n) * spb;
+    t = startT(tl[k], q);
     steps.push({ t, si, i });
 
     if (!n.rest && !tiedFromPrev(tl, k)){
-      let total = dur, m = k;
+      let m = k, qm = q;
       while (m < toK && tl[m].n.tie && tl[m+1] &&
              adjacent(tl, m + 1) && !tl[m+1].n.rest){
+        qm += noteBeats(tl[m].n);
         m++;
-        total += noteBeats(tl[m].n) * spb;
       }
+      const total = endT(tl[m], qm) - t;
       // reached by a hammer, pull or slide? then no fresh pluck
       const prev = adjacent(tl, k) ? tl[k-1] : null;
       const via = (prev && !prev.n.rest && !prev.n.dead && !n.dead) ? prev.n.link : null;
@@ -4194,10 +4273,25 @@ function buildPlan(fromK, toK, rate){
           from: fromMi === null ? null : mi + offset
         });
     }
-    t += dur;
+    end = endT(tl[k], q);
+    q += noteBeats(n);
   }
-  return { events, steps, total: t };
+  return { events, steps, total: end };
 }
+
+// Where a position in an entry's bar is played, swing applied. A tuplet is
+// spread evenly between its two swung ends rather than bent note by note.
+function playPos(e, x){
+  if (!swingPeriod(e.sig)) return x;
+  if (e.run){
+    const [a, b] = e.run, A = swingAt(a, e.sig), B = swingAt(b, e.sig);
+    return b > a ? A + (x - a) * (B - A) / (b - a) : A;
+  }
+  return swingAt(x, e.sig);
+}
+// A range that starts on a swung note starts the clock there: everything else
+// in the range moves by the same amount, in quarters.
+function rangeShift(e){ return e ? e.pos - playPos(e, e.pos) : 0; }
 
 // Which printed bar a note falls in, counting on across sections the way the
 // numbers on the page do.
@@ -5498,11 +5592,12 @@ function beatTrack(fromK, toK, total){
 
   const out = [];
   let bar = null, barT = 0, t = 0;
+  const sh = rangeShift(tl[fromK]) * spb;     // beats do not swing, but the range may start on a swung note
   const emit = () => {
     if (!bar) return;
     const cap = measureCapacity(bar.sig), step = beamUnit(bar.sig);
     for (let b = 0; b < cap - 1e-9; b += step)
-      out.push({ t: barT + b * spb, down: b === 0 });
+      out.push({ t: barT + b * spb + sh, down: b === 0 });
   };
 
   // the first bar may be joined part way through, so back-date its downbeat
@@ -5609,10 +5704,14 @@ function drumTrack(fromK, toK, total, spb){
   if (!feel || drumFeel === "off") return [];
   const bars = barsOver(fromK, toK);
   const out = [];
+  const shift = rangeShift(timeline()[fromK]);
   const hit = (q, note, vel) => {
-    const t = q * spb;
+    const t = (q + shift) * spb;
     if (t > -1e-6 && t < total - 1e-6) out.push({ t, note, vel });
   };
+
+  // a position in a bar, swung when the song swings
+  const hitIn = (bar, x, note, vel) => hit(bar.at + swingAt(x, bar.sig), note, vel);
 
   bars.forEach((bar, bi) => {
     const cap = measureCapacity(bar.sig), step = beamUnit(bar.sig);
@@ -5622,26 +5721,28 @@ function drumTrack(fromK, toK, total, spb){
 
     const opensSection = bi === 0 || bars[bi-1].si !== bar.si;
     const closesSection = bi === bars.length - 1 || bars[bi+1].si !== bar.si;
+    // the shuffle swings its own hats, unless the song already swings 8ths
+    const own = feel.swung && swingPeriod(bar.sig) !== 1;
     const soft = feel.quiet ? 0.7 : 1;
     const v = x => Math.round(Math.max(1, Math.min(127, x * soft)));
 
     // --- cymbal ---------------------------------------------------------
     for (let x = 0; x < cap - 1e-9; x += feel.sub){
       const onBeat = beats.some(b => Math.abs(b - x) < 1e-6);
-      if (feel.swung && !onBeat) continue;                 // swung ones go below
-      hit(bar.at + x, feel.cym, v(onBeat ? 76 : 58));
+      if (own && !onBeat) continue;                 // swung ones go below
+      hitIn(bar, x, feel.cym, v(onBeat ? 76 : 58));
     }
-    if (feel.swung)
+    if (own)
       for (const b of beats){
         const off = b + step * 2 / 3;
-        if (off < cap - 1e-9) hit(bar.at + off, feel.cym, v(54));
+        if (off < cap - 1e-9) hit(bar.at + off, feel.cym, v(54));   // already a triplet
       }
 
     // --- snare: the backbeat, or one in the middle for half-time ----------
     const onSnare = new Set();
     if (feel.snare === "back") beats.forEach((b, k) => { if (k % 2 === 1) onSnare.add(k); });
     else if (beats.length > 1) onSnare.add(Math.floor(beats.length / 2));
-    for (const k of onSnare) hit(bar.at + beats[k], SNARE, v(98));
+    for (const k of onSnare) hitIn(bar, beats[k], SNARE, v(98));
 
     // --- kick: the downbeat, then wherever the bass goes ------------------
     // Off-beat onsets count, since that is where a bass line's push lives. The
@@ -5660,16 +5761,16 @@ function drumTrack(fromK, toK, total, spb){
       kicks.add(o);
     }
     if (kicks.size > Math.max(2, beats.length)) kicks = plain;
-    for (const q of kicks) hit(bar.at + q, KICK, v(102));
+    for (const q of kicks) hitIn(bar, q, KICK, v(102));
 
     // --- the shape of the song --------------------------------------------
-    if (opensSection) hit(bar.at, CRASH, v(104));
+    if (opensSection) hitIn(bar, 0, CRASH, v(104));
     if (closesSection && bi !== bars.length - 1 && beats.length > 1){
       // A turn into the next part, after the last beat rather than on it —
       // that beat already has the backbeat snare on it.
       const from = beats[beats.length - 1];
-      hit(bar.at + from + step / 2, SNARE, v(76));
-      hit(bar.at + from + step * 3 / 4, SNARE, v(92));
+      hitIn(bar, from + step / 2, SNARE, v(76));
+      hitIn(bar, from + step * 3 / 4, SNARE, v(92));
     }
   });
   // Two of the same drum at the same instant is one drum played louder in the
@@ -8177,6 +8278,9 @@ function syncFields(){
   $("#fTempo").value  = song.tempo || 90;
   $("#fRepeats").checked = song.followRepeats !== false;
   $("#fShowTempo").checked = song.showTempo !== false;
+  $("#fSwing").value = song.swing || "off";
+  $("#fSwingFeel").value = song.swingFeel || "triplet";
+  $("#fSwingFeel").disabled = !song.swing;
   $("#fOct").value    = song.octaves || "off";
 }
 
@@ -8449,6 +8553,8 @@ function loadSong(obj){
               ? obj.tuning.slice() : DEFAULT_TUNING.slice(),
     tempo: Math.max(30, Math.min(300, +obj.tempo || 90)),
     showTempo: obj.showTempo !== false,
+    ...(obj.swing === "8" || obj.swing === "16" ? { swing: obj.swing } : {}),
+    ...(SWING_FEEL[obj.swingFeel] && obj.swingFeel !== "triplet" ? { swingFeel: obj.swingFeel } : {}),
     followRepeats: obj.followRepeats !== false,
     barsPerLine: obj.barsPerLine || "auto",
     // older files carried a plain on/off flag
@@ -8899,6 +9005,17 @@ $("#fShowTempo").addEventListener("change", e => {
   song.showTempo = e.target.checked;
   render();
 });
+$("#fSwing").addEventListener("change", e => {
+  pushUndo();
+  if (e.target.value === "off") delete song.swing; else song.swing = e.target.value;
+  syncFields();
+  render();
+});
+$("#fSwingFeel").addEventListener("change", e => {
+  pushUndo();
+  if (e.target.value === "triplet") delete song.swingFeel; else song.swingFeel = e.target.value;
+  render();
+});
 $("#fRepeats").addEventListener("change", e => {
   song.followRepeats = e.target.checked;
   persist();
@@ -8986,7 +9103,7 @@ function readGp345(bytes){
   if (major === 5) intByteStr();                     // music
   intByteStr(); intByteStr(); intByteStr();          // copyright, tabbed by, instructions
   for (let k = i32(); k > 0; k--) intByteStr();      // notice
-  if (major < 5) u8();                               // triplet feel
+  const feel34 = major < 5 && u8() ? "8" : null;     // triplet feel, for the whole song
   if (major >= 4){ i32(); for (let k = 0; k < 5; k++){ i32(); intStr(); } }   // lyrics
   if (major === 5){
     if (v5x){ i32(); i32(); skip(11); }              // RSE master effect
@@ -9030,7 +9147,7 @@ function readGp345(bytes){
       if (f & 16) h.mask = u8();
       if (f & 3) skip(4);                            // beaming
       if (!(f & 16)) skip(1);
-      u8();                                          // triplet feel
+      h.swing = { 1: "8", 2: "16" }[u8()] || null;  // triplet feel
     }
     for (let k = 0; k < 8; k++) if (h.mask & (1 << k)){ h.ending = k + 1; break; }
     bars.push(h);
@@ -9167,6 +9284,7 @@ function readGp345(bytes){
   for (const [t, tr] of tracks.entries())
     tr.notes = beats[t].reduce((a, list) => a + list.reduce((x, be) => x + (be.rest ? 0 : be.notes.length), 0), 0);
   return { title: title.trim() || subtitle.trim(), artist: artist.trim(), tempo, tracks, bars,
+           swing: feel34 || (bars.find(b => b.swing) || {}).swing || null,
            beats: (t, b) => beats[t][b] || [], format: "Guitar Pro " + major };
 }
 
@@ -9247,6 +9365,8 @@ function readGpif(xml){
              ending: ends ? Math.min(...ends.split(/\s+/).map(Number)) : 0,
              marker: sec ? (txt(sec, "Text") || txt(sec, "Letter")) : "",
              key: +txt(kid(mb, "Key"), "AccidentalCount") || 0,
+             swing: (/^(Triplet|Dotted|Scottish)(8th|16th)$/.exec(txt(mb, "TripletFeel")) || [])[2] === "16th" ? "16"
+                  : /^(Triplet|Dotted|Scottish)8th$/.test(txt(mb, "TripletFeel")) ? "8" : null,
              ids: txt(mb, "Bars").split(/\s+/) };
   });
   // a first bar that is only the pickup into the song
@@ -9295,7 +9415,8 @@ function readGpif(xml){
       for (const be of beats(ti, bi)) if (!be.grace) t.notes += be.notes.length;
   });
   return { title: txt(score, "Title") || txt(score, "SubTitle"), artist: txt(score, "Artist"),
-           tempo: tempo || 120, tracks, bars, beats, format: "Guitar Pro 7/8" };
+           tempo: tempo || 120, tracks, bars, beats, format: "Guitar Pro 7/8",
+           swing: (bars.find(b => b.swing) || {}).swing || null };
 }
 
 // ---- one track of either into a Threeline song
@@ -9393,7 +9514,8 @@ function songFromGp(score, ti, name){
   return {
     song: { version: 1, title: score.title || name.replace(/\.[^.]+$/, ""), artist: score.artist || "",
             timeSig: { beats: b0.num, unit: b0.den }, key: (KEYS.find(k => k.fifths === fifths) || { id: "C" }).id,
-            tuning: tun.slice(), tempo: Math.max(30, Math.min(300, score.tempo || 120)), sections },
+            tuning: tun.slice(), tempo: Math.max(30, Math.min(300, score.tempo || 120)), sections,
+            ...(score.swing === "8" || score.swing === "16" ? { swing: score.swing } : {}) },
     report
   };
 }
@@ -9476,6 +9598,7 @@ async function importGp(bytes, name){
   if (r.pickup) bits.push("the pickup written as a full first bar, rests before it");
   if (r.fitted) bits.push(r.fitted + (r.fitted === 1 ? " bar" : " bars") + " evened out to add up");
   if (r.offNeck) bits.push(r.offNeck + " notes on strings this part does not have left out");
+  if (read.song.swing) bits.push("played swung " + read.song.swing + "ths, as the file says");
   say("Imported " + name + " (" + score.format + ") — " + bits.join(", ")
       + ". Strings and frets are as written in the file. Save puts it in a new .json.");
 }
@@ -9576,6 +9699,7 @@ How to read it:
 - chord: a chord symbol printed above the event, else "".
 - marker: a section name printed above a bar (Intro, Verse, A), else "".
 - repeatStart / repeatEnd: repeat bar lines; repeatEnd is the number of times played (2 unless "x3" or the like is printed), 0 if none. ending: 1 or 2 for a first or second time bar, else 0.
+- swing: "8" if a swing marking is printed — two beamed eighths = a triplet of quarter + eighth, or the word Swing or Shuffle; "16" for the same with sixteenths (two 16ths = a triplet 8th + 16th); otherwise "none". The notes stay as printed: straight eighths are written as straight eighths, not as triplets.
 - tempo: only if printed (for example ♩ = 92), else 0. title and artist: only if printed, else "". tuning: the open-string names printed at the start of the staff, lowest string first (for example ["E","A","D","G"]); [] if none are printed.
 
 Write down only what is there; never add notes to make a bar fill up. In doubts, list in short plain sentences anything you are unsure of — a fret number you could not make out, a beam count, a bar that would not add up — naming the bar. Leave doubts empty if you are confident.`;
@@ -9583,9 +9707,10 @@ Write down only what is there; never add notes to make a bar fill up. In doubts,
 const PIC_BOOL = { type: "boolean" }, PIC_INT = { type: "integer" }, PIC_STR = { type: "string" };
 const PIC_SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["title", "artist", "tempo", "strings", "tuning", "bars", "doubts"],
+  required: ["title", "artist", "tempo", "swing", "strings", "tuning", "bars", "doubts"],
   properties: {
     title: PIC_STR, artist: PIC_STR, tempo: PIC_INT, strings: PIC_INT,
+    swing: { type: "string", enum: ["none", "8", "16"] },
     tuning: { type: "array", items: PIC_STR },
     bars: { type: "array", items: {
       type: "object", additionalProperties: false,
@@ -9728,6 +9853,7 @@ function pictureScore(r, nStrings, tun){
     slap: !!e.slap, pop: !!e.pop, chord: (e.chord || "").trim()
   })));
   return { title: (r.title || "").trim(), artist: (r.artist || "").trim(), tempo: r.tempo > 0 ? r.tempo : 0,
+           swing: r.swing === "8" || r.swing === "16" ? r.swing : null,
            tracks: [{ name: "", tuning: tun }], bars, beats: (t, bi) => beats[bi] || [], format: "picture" };
 }
 
@@ -9776,10 +9902,13 @@ function importPicture(r){
       const k = song.sections.indexOf(next);
       if (!sameSig(sigAt(k), after)) next.notes[0].sig = { ...after };
     }
+    if (score.swing && !song.swing) song.swing = score.swing;   // the song is one feel throughout
     cursor = { sec: at, i: 0 }; selAnchor = null;
   }
+  syncFields();
   render();
-  return { report: read.report, fresh, bars: score.bars.length, doubts: (r.doubts || []).filter(Boolean) };
+  return { report: read.report, fresh, bars: score.bars.length, swing: score.swing,
+           doubts: (r.doubts || []).filter(Boolean) };
 }
 
 async function picRead(){
@@ -9817,6 +9946,7 @@ async function picRead(){
   if (rp.tuplets) bits.push(rp.tuplets + " notes in tuplets other than triplets written as plain notes");
   if (rp.fitted) bits.push(rp.fitted + (rp.fitted === 1 ? " bar" : " bars") + " evened out to add up");
   if (rp.offNeck) bits.push(rp.offNeck + " notes on strings this song does not have left out");
+  if (got.swing) bits.push("swung " + got.swing + "ths, as marked — see Swing under Song");
   say("Read the picture: " + bits.join(", ") + "."
       + (got.doubts.length ? " Claude was unsure about: " + got.doubts.join(" ") : "")
       + " Check it against the picture — ⌘Z takes it back out.");
