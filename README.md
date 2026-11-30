@@ -12,10 +12,16 @@ maker, is a bass practice app with a band that plays along.
 The two files that get served:
 
 - `index.html` — the landing page
-- `bass-notation.html` — the editor itself, 978 KB
+- `bass-notation.html` — the editor itself, 1011 KB
 
 The editor is self-contained and works offline. Transcriptions are saved as
 plain `.json` on your own machine; nothing is uploaded anywhere.
+
+The one exception is opt-in. The editor can read a picture of bass tab (a
+screenshot from a tab site, a photo of a book) and turn it into notes, and that
+is done by Claude: when you press *Read it*, the picture goes to Anthropic's API
+under your own API key. The key is kept in your browser only, never in the
+editor file or in your songs, and without one the feature does nothing.
 
 Besides its own `.json` it opens MIDI files, iReal Pro charts and Guitar Pro
 files (`.gp` from Guitar Pro 7 and 8, and `.gp5`, `.gp4`, `.gp3`) as a draft to
