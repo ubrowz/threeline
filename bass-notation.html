@@ -924,6 +924,10 @@
     <div class="row" style="margin-top:10px"><label>Input</label>
       <select class="fld" id="tnDev" title="Which input to listen to. With an audio interface, plug the bass into its instrument input (Hi-Z) — both of its inputs are listened to, and the one with the bass on it is used." style="flex:1;min-width:0"></select></div>
     <div class="tulevel" title="How loud the input is. Play a note: it should reach well into the bar, without staying in the red."><div id="tnLevel"></div></div>
+    <div class="row" style="margin-top:8px"><label>Hear bass</label>
+      <input type="checkbox" id="tnHear" style="flex:0 0 auto;margin:0 6px 0 0"
+             title="Play the bass through this computer's sound output, mixed with Threeline's playback. It arrives a little late: fine on the Mac's speakers, too late to play along with on Bluetooth earbuds. Headphones in the interface itself have no delay at all.">
+      <input type="range" id="tnVol" min="0" max="100" step="1" style="flex:1;min-width:0" title="How loud the bass is"></div>
     <div class="row" style="margin-top:8px"><label>A =</label>
       <input class="fld" type="number" id="tnRef" min="415" max="466" step="1" style="flex:0 0 72px" title="The pitch of A above middle C. 440 is the standard.">
       <span class="muted">Hz</span></div>
@@ -10174,6 +10178,8 @@ async function tunerOpen(){
   panel.hidden = false;
   $("#btnTuner").classList.add("on");
   $("#tnRef").value = tunerRef();
+  $("#tnHear").checked = false;
+  tunerHearSync();
   tunerStrings(null);
   tunerShow(null);
   await tunerStart();
@@ -10191,6 +10197,7 @@ function tunerStop(){
   for (const t of tuner.stream.getTracks()) t.stop();
   for (const nd of tuner.nodes) try { nd.disconnect(); } catch(e){}
   tuner = null;
+  tunerHearSync();
 }
 
 async function tunerStart(){
@@ -10255,7 +10262,24 @@ async function tunerStart(){
     split.connect(raw, k); nodes.push(raw);
     chans.push({ an, raw, buf: new Float32Array(an.fftSize), rbuf: new Float32Array(raw.fftSize) });
   }
-  tuner = { stream, ctx, nodes, chans, hist: [], lastAt: 0, timer: 0 };
+  // Hearing it: each channel through its own gain, only the one with the bass
+  // on it open, then one volume for the lot. Mono, so it is in both ears.
+  const mon = ctx.createGain();
+  mon.gain.value = 0;
+  mon.connect(ctx.destination);
+  nodes.push(mon);
+  for (let k = 0; k < chans.length; k++){
+    const g = ctx.createGain();
+    g.gain.value = k === 0 ? 1 : 0;
+    split.connect(g, k); g.connect(mon);
+    nodes.push(g);
+    chans[k].mon = g;
+  }
+  // The computer's own microphone played out of its own speakers howls.
+  const devLabel = ((devs.find(d => d.deviceId === cur) || devs.find(d => d.deviceId === "default") || {}).label || "");
+  const builtIn = /built-in|macbook|imac|internal|ingebouwd|interne/i.test(devLabel);
+  tuner = { stream, ctx, nodes, chans, hist: [], lastAt: 0, timer: 0, mon, builtIn, live: 0 };
+  tunerHearSync();
   tuner.timer = setInterval(tunerTick, 45);
   const label = (devs.find(d => d.deviceId === cur) || {}).label || "the input";
   msg.textContent = "Listening to " + label + (nch > 1 ? ", both channels" : "") + ".";
@@ -10273,7 +10297,15 @@ function tunerTick(){
     for (const v of ch.rbuf){ const a = Math.abs(v); if (a > pk) pk = a; sum += v * v; }
     const rms = Math.sqrt(sum / ch.rbuf.length);
     if (pk > peak) peak = pk;
+    ch.rms = rms;
     if (!best || rms > bestRms){ best = ch; bestRms = rms; }
+  }
+  // which channel is heard: the louder, once it is clearly louder
+  const live = st.chans[st.live];
+  if (best && best !== live && bestRms > 0.002 && bestRms > 3 * (live ? live.rms : 0)){
+    const t = st.ctx.currentTime;
+    st.chans.forEach((ch, k) => ch.mon.gain.setTargetAtTime(ch === best ? 1 : 0, t, 0.02));
+    st.live = st.chans.indexOf(best);
   }
   const lv = $("#tnLevel");
   // a dB scale: −60 dBFS empty, 0 dBFS full
@@ -10338,6 +10370,27 @@ function tunerStrings(at){
     return `<span class="${hit ? (at.ok ? "ok" : "near") : ""}" title="open string, ${names().def[pc]}${Math.floor(m / 12) - 1}">${names().def[pc]}</span>`;
   }).join("");
 }
+
+const TUNER_VOL_KEY = "threeline-hear-volume";
+const tunerVol = () => { const v = +(localStorage.getItem(TUNER_VOL_KEY) ?? 70); return v >= 0 && v <= 100 ? v : 70; };
+// Off each time the tuner opens: hearing yourself late is a surprise, not a default.
+function tunerHearSync(){
+  const box = $("#tnHear"), vol = $("#tnVol");
+  vol.value = tunerVol();
+  const blocked = !!(tuner && tuner.builtIn);
+  if (blocked) box.checked = false;
+  box.disabled = blocked || !tuner;
+  vol.disabled = box.disabled || !box.checked;
+  box.parentElement.title = blocked
+    ? "Not with the computer's own microphone: played out of its own speakers, it would howl. Use an audio interface."
+    : "";
+  if (tuner){
+    const v = box.checked ? Math.pow(tunerVol() / 100, 2) : 0;     // a volume that sounds even along the slider
+    tuner.mon.gain.setTargetAtTime(v, tuner.ctx.currentTime, 0.03);
+  }
+}
+$("#tnHear").addEventListener("change", tunerHearSync);
+$("#tnVol").addEventListener("input", e => { localStorage.setItem(TUNER_VOL_KEY, e.target.value); tunerHearSync(); });
 
 $("#btnTuner").addEventListener("click", () => $("#tunerPanel").hidden ? tunerOpen() : tunerClose());
 $("#btnTunerClose").addEventListener("click", tunerClose);
