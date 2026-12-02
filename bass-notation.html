@@ -15,6 +15,9 @@
 <!-- Three rows, the middle one marked: how long the note is, where it sits
      on the neck, what it is called. Inline so it travels with the file. -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%2314171D%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%226.5%22%20width%3D%2220%22%20height%3D%223.4%22%20rx%3D%221.7%22%20fill%3D%22%23F2F3F5%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%2214.3%22%20width%3D%2220%22%20height%3D%223.4%22%20rx%3D%221.7%22%20fill%3D%22%23F5C542%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%2222.1%22%20width%3D%2220%22%20height%3D%223.4%22%20rx%3D%221.7%22%20fill%3D%22%23F2F3F5%22%2F%3E%3C%2Fsvg%3E">
+<!-- Served (not opened as a file): installable as an app, and kept for offline use by sw.js. -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#eceef1">
 <link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAA9zQYyAAAEPElEQVR4nO3dXWpbSRSFUTn0EBr6KQRMGjKeHmjGE0gwhDwFNIcOAQfy4x/p6urefbbXeo8s6nwqlWO5fHMI8Pc/r//f+zlwmePXLzeHALs8CQG/DMcdIt/sC4r4ZTtuFPdVv4iI2Trsqzy4kNkr7NUfVMzsGfZqDyZkEsJ+tcaDiJmUhi56VQiZtN168Q4tZq7lkrYWBS1mrm1pY2cHLWa2sqS1s4IWM1s7t7mTgxYzezmnvZOCFjN7O7XBZ4MWMylOaXGVH6xAiieDtjuT5rkmHw1azKR6qk1HDqo8GLTdmXSPNfpH0GJmiodadeSgyi9B252Z5vdm7dBUETSdQTtuMNXP7dqhqSJo+oJ23GC6Hw3boakiaKoImio3zs80sUNTRdBUETRV/joMcPfpw95PgXu3b98dkkV/UyjkXLehYcceOcSc7S70XTMy6NTFIn9OcUEnLhJz5hUVdNriMG9uUUFDTdBJr3Lmzi8maFiDoKkiaKoImiqCpkpM0KmfDWDW/GKChrqgU17lzJ1bVNBpi8O8ecUFnbhIzJlTZNCpi0X+fKJ/YyXtcwIcYkMeFTSMP3LAEoKmiqCpImiqCJoqgqaKoKkiaKoImiqCpoqgqSJoqgiaKoKmiqCpImiqCJoqgqaKoKkiaKoImiqCpsqIP438+f2/ez8F7r357+MhWfS9HELO9SY07Ngjh5izfQ5914wMOnWxyJ9TXNCJi8SceUUFnbY4zJtbVNBQE3TSq5y584sJGtYgaKoImiqCpoqgqSJoqsQEnfphF2bNLyZoqAs65VXO3LlFBZ22OMybV1zQiYvEnDlFBp26WOTPJ/pXsNI++MIhNuRRQcP4IwcsIWiqCJoqgqaKoKkiaKoImiqCpoqgqSJoqgiaKoKmiqCpImiqCJoqgqaKoKkiaKoImiqCpoqgqSJoqoz4W993nz7s/RS4d/v23SFZ9L0cQs51Gxp27JFDzNnuQt81I4NOXSzy5xQXdOIiMWdeUUGnLQ7z5hYVNNQEnfQqZ+78YoKGNQiaKoKmiqCpImiqxASd+tkAZs0vJmioCzrlVc7cuUUFnbY4zJtXXNCJi8ScOUUGnbpY5M8n+jdW0j4nwCE25FFBw/gjByzx6vj1y82ifwlhvrdsh6aKoKkiaKoImr6gfWPIdD8atkNTRdB0Bu3YwVQ/t2uHpsovQdulmeb3Zu3QVPkjaLs0UzzUqh2aKg8GbZcm3WON2qGp8mjQdmlSPdXmkzu0qEnzXJOOHIxxygb7bNB2aSY5aYcWNXs7tcGTjxyiZi/ntHfWGVrUbO3c5s7+plDUbGVJa4v+l0PUXNvSxi66ZMY1Yqzt0s1ylVuThM0a1njnX+UHK44gpDS0+r12dmv23AyvclGjqNnrXf2qN48Km62Pp5tdpSvul+240bXNu9wNLe6X4bjD3eMRl50LfL5jyMX53wDtUzsqm4uIAAAAAABJRU5ErkJggg==">
 <style>
   :root{
@@ -413,6 +416,8 @@
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .pledit{ display:flex; gap:4px; align-items:center }
   .pledit .btn{ padding:3px 9px; font-size:12px }
+  .pledit .plshift{ padding:3px 4px; font-size:12px; width:auto }
+  .plgo small b{ font-weight:600; color:var(--accent) }
   .plfoot{ display:flex; flex-wrap:wrap; gap:6px; padding:10px 14px; border-top:1px solid var(--line) }
   /* on stage: only the list, big enough to hit — nothing that edits it */
   body.reading .pledit, body.reading .plfoot{ display:none }
@@ -8672,7 +8677,7 @@ function loadSong(obj){
 // outside Threeline needs Relink. The list lives in IndexedDB beside the file
 // handle, and can be saved as one file, songs and all.
 const PL_KEY = "playlist";
-let playlist = { name: "", items: [] };   // items: { id, title, file, text } — text null until linked
+let playlist = { name: "", items: [] };   // items: { id, title, file, text, shift? } — text null until linked; shift: Tunewarp's, see plTunewarp
 let plCurrent = null;                     // the entry the open song came from
 let plFocus = -1;                         // the row the arrow keys are on
 let plPicking = { mode: "add", id: null };
@@ -8729,8 +8734,14 @@ function plRender(){
       <span class="plnum">${k + 1}</span>
       <button class="plgo" data-pl="open" ${it.text ? "" : "disabled"}
         title="${it.text ? "Open this song" : "No .json linked to this title yet"}">${esc(it.title || "Untitled")}<small>${
+        Number.isInteger(it.shift) ? `<b>Tunewarp ${it.shift > 0 ? "+" + it.shift : it.shift < 0 ? "−" + -it.shift : "0"}</b> · ` : ""}${
         it.text ? esc(it.file || "") : "no file linked"}</small></button>
       <span class="pledit">
+        <select class="fld plshift" data-pl="shift" title="Tunewarp: the shift in semitones when this song opens (Tunewarp open in another window). — leaves Tunewarp as it is">
+          ${["", ...Array.from({ length: 25 }, (_, i) => i - 12)].map(v => `<option value="${v}"${
+            v === "" ? (Number.isInteger(it.shift) ? "" : " selected") : (it.shift === v ? " selected" : "")}>${
+            v === "" ? "Tunewarp —" : v > 0 ? "+" + v : v < 0 ? "−" + -v : "0"}</option>`).join("")}
+        </select>
         <button class="btn" data-pl="link" title="${it.text ? "Take a fresh copy from the .json — after changing it outside Threeline, or to link another file" : "Choose the .json for this title"}">${it.text ? "Relink" : "Link file…"}</button>
         <button class="mini" data-pl="title" title="Rename">✎</button>
         <button class="mini" data-pl="up" ${k ? "" : "disabled"} title="Earlier in the set">▲</button>
@@ -8794,6 +8805,16 @@ function plOpen(id){
   $("#scrollarea").scrollTop = 0;
   plClose();
   plNextLabel();
+  plTunewarp(it);
+}
+
+// Tunewarp, open in another window or tab of the same browser and from the same site, follows the playlist: opening
+// a song sends its shift. Once any song in the list has one, a song without gets 0 (as played), so a shift never
+// carries over into the next song by mistake. A list without any shifts sends nothing.
+const plChannel = "BroadcastChannel" in window ? new BroadcastChannel("ubrowz-gig") : null;
+function plTunewarp(it){
+  if (!plChannel || !playlist.items.some(x => Number.isInteger(x.shift))) return;
+  plChannel.postMessage({ from: "threeline", type: "shift", semis: Number.isInteger(it.shift) ? it.shift : 0, title: it.title || "" });
 }
 
 // After a save: the copy in the list follows the song.
@@ -8835,7 +8856,8 @@ $("#plFiles").addEventListener("change", async e => {
 
 function plSaveFile(){
   const data = { threelinePlaylist: 1, name: playlist.name || "",
-    items: playlist.items.map(it => ({ title: it.title, file: it.file, song: it.text ? JSON.parse(it.text) : null })) };
+    items: playlist.items.map(it => ({ title: it.title, file: it.file, ...(Number.isInteger(it.shift) ? { shift: it.shift } : {}),
+      song: it.text ? JSON.parse(it.text) : null })) };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -8851,11 +8873,20 @@ function plFromFile(text){
   if (playlist.items.length
       && !confirm(`Replace the playlist “${playlist.name || "Playlist"}” (${playlist.items.length} songs) with this one?`)) return;
   playlist = { name: o.name || "", items: o.items.map(x => ({
-    id: plId(), title: x.title || "", file: x.file || "", text: x.song ? JSON.stringify(x.song, null, 2) : null })) };
+    id: plId(), title: x.title || "", file: x.file || "", text: x.song ? JSON.stringify(x.song, null, 2) : null,
+    ...(Number.isInteger(x.shift) && Math.abs(x.shift) <= 12 ? { shift: x.shift } : {}) })) };
   plCurrent = null;
   plChanged();
 }
 
+$("#plList").addEventListener("change", e => {
+  const sel = e.target.closest("select[data-pl=shift]"), row = e.target.closest(".plrow");
+  if (!sel || !row) return;
+  const it = plItem(row.dataset.id); if (!it) return;
+  if (sel.value === "") delete it.shift; else it.shift = +sel.value;
+  plChanged();
+  if (it.id === plCurrent) plTunewarp(it);              // the song that is open: Tunewarp follows at once
+});
 $("#plList").addEventListener("click", e => {
   const b = e.target.closest("button[data-pl]"), row = e.target.closest(".plrow");
   if (!b || !row || b.disabled) return;
@@ -8925,6 +8956,11 @@ document.addEventListener("keydown", e => {
     return;
   }
   if (e.metaKey || e.ctrlKey) return;                     // ⌘S and the like still work
+  if (document.activeElement && document.activeElement.matches("select.plshift")){   // choosing a Tunewarp shift
+    e.stopImmediatePropagation();
+    if (k === "Escape"){ e.preventDefault(); document.activeElement.blur(); }
+    return;
+  }
   e.stopImmediatePropagation();
   if (k === "Escape" || k === "l" || k === "L"){ e.preventDefault(); plClose(); }
   else if ((k === "ArrowDown" || k === "PageDown" || k === "ArrowUp" || k === "PageUp") && n){
@@ -11053,6 +11089,10 @@ try {
 syncNarrow();
 fitSheet();
 updateTransport();
+
+// Served from a web address, keep a copy for offline use (sw.js); opened as a downloaded file, there is nothing to do.
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol))
+  navigator.serviceWorker.register("sw.js").catch(e => console.warn("No offline copy:", e));
 </script>
 </body>
 </html>

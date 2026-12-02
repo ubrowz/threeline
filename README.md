@@ -12,10 +12,27 @@ maker, is a bass practice app with a band that plays along.
 The two files that get served:
 
 - `index.html` — the landing page
-- `bass-notation.html` — the editor itself, 1011 KB
+- `bass-notation.html` — the editor itself, 1057 KB
 
 The editor is self-contained and works offline. Transcriptions are saved as
 plain `.json` on your own machine; nothing is uploaded anywhere.
+
+**As an app:** open the editor in Chrome or Edge and use the install button at
+the right of the address bar (or ⋮ → Cast, save and share → Install page as
+app). It then opens from the Dock or Launchpad in its own window, and works
+without internet: `sw.js` keeps a copy, which is refreshed whenever it is
+opened online. `manifest.webmanifest` and `icons/` make it installable; the
+icons are the editor's own, drawn larger. A downloaded copy of the editor
+opened as a file needs none of this.
+
+**With Tunewarp at a gig:** each song in the playlist can carry a Tunewarp
+shift (the selector in its row, −12…+12 semitones). With
+[Tunewarp](https://ubrowz.github.io/tunewarp/) open in another window or tab of
+the same browser, opening a song from the list (or `n` for the next one) sets
+Tunewarp to that song's shift; a song without one goes back to 0 (as played).
+A list with no shifts at all leaves Tunewarp alone. Both must be opened from
+the same site (both from ubrowz.github.io, installed or not); the message goes
+through the browser itself (a `BroadcastChannel`), so it works offline.
 
 The one exception is opt-in. The editor can read a picture of bass tab (a
 screenshot from a tab site, a photo of a book) and turn it into notes, and that
