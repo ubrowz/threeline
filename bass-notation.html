@@ -8677,7 +8677,7 @@ function loadSong(obj){
 // outside Threeline needs Relink. The list lives in IndexedDB beside the file
 // handle, and can be saved as one file, songs and all.
 const PL_KEY = "playlist";
-let playlist = { name: "", items: [] };   // items: { id, title, file, text, shift? } — text null until linked; shift: Tunewarp's, see plTunewarp
+let playlist = { name: "", items: [] };   // items: { id, title, file, text, shift?, thumpbox? } — text null until linked; shift: Tunewarp's, thumpbox: its board; see plAnnounce
 let plCurrent = null;                     // the entry the open song came from
 let plFocus = -1;                         // the row the arrow keys are on
 let plPicking = { mode: "add", id: null };
@@ -8735,6 +8735,7 @@ function plRender(){
       <button class="plgo" data-pl="open" ${it.text ? "" : "disabled"}
         title="${it.text ? "Open this song" : "No .json linked to this title yet"}">${esc(it.title || "Untitled")}<small>${
         Number.isInteger(it.shift) ? `<b>Tunewarp ${it.shift > 0 ? "+" + it.shift : it.shift < 0 ? "−" + -it.shift : "0"}</b> · ` : ""}${
+        it.thumpbox ? "<b>Thumpbox</b> · " : ""}${
         it.text ? esc(it.file || "") : "no file linked"}</small></button>
       <span class="pledit">
         <select class="fld plshift" data-pl="shift" title="Tunewarp: the shift in semitones when this song opens (Tunewarp open in another window). — leaves Tunewarp as it is">
@@ -8742,6 +8743,7 @@ function plRender(){
             v === "" ? (Number.isInteger(it.shift) ? "" : " selected") : (it.shift === v ? " selected" : "")}>${
             v === "" ? "Tunewarp —" : v > 0 ? "+" + v : v < 0 ? "−" + -v : "0"}</option>`).join("")}
         </select>
+        ${it.thumpbox ? `<button class="mini" data-pl="tbclear" title="Forget this song's Thumpbox settings (store new ones from Thumpbox)">TB ✕</button>` : ""}
         <button class="btn" data-pl="link" title="${it.text ? "Take a fresh copy from the .json — after changing it outside Threeline, or to link another file" : "Choose the .json for this title"}">${it.text ? "Relink" : "Link file…"}</button>
         <button class="mini" data-pl="title" title="Rename">✎</button>
         <button class="mini" data-pl="up" ${k ? "" : "disabled"} title="Earlier in the set">▲</button>
@@ -8805,17 +8807,34 @@ function plOpen(id){
   $("#scrollarea").scrollTop = 0;
   plClose();
   plNextLabel();
-  plTunewarp(it);
+  plAnnounce(it);
 }
 
-// Tunewarp, open in another window or tab of the same browser and from the same site, follows the playlist: opening
-// a song sends its shift. Once any song in the list has one, a song without gets 0 (as played), so a shift never
-// carries over into the next song by mistake. A list without any shifts sends nothing.
+// Tunewarp and Thumpbox, open in another window or tab of the same browser and from the same site, follow the
+// playlist. Opening a song sends Tunewarp its shift: once any song in the list has one, a song without gets 0 (as
+// played), so a shift never carries over into the next song by mistake; a list without any shifts sends nothing.
+// Thumpbox gets the song (so its Store for song knows where to) and the board stored for it, if any.
 const plChannel = "BroadcastChannel" in window ? new BroadcastChannel("ubrowz-gig") : null;
-function plTunewarp(it){
-  if (!plChannel || !playlist.items.some(x => Number.isInteger(x.shift))) return;
-  plChannel.postMessage({ from: "threeline", type: "shift", semis: Number.isInteger(it.shift) ? it.shift : 0, title: it.title || "" });
+const plIsBoard = o => !!o && typeof o === "object" && o.thumpboxPreset === 1;
+function plAnnounce(it){
+  if (!plChannel) return;
+  if (playlist.items.some(x => Number.isInteger(x.shift)))
+    plChannel.postMessage({ from: "threeline", type: "shift", semis: Number.isInteger(it.shift) ? it.shift : 0, title: it.title || "" });
+  plChannel.postMessage({ from: "threeline", type: "song", id: it.id, title: it.title || "", thumpbox: it.thumpbox || null });
 }
+if (plChannel) plChannel.onmessage = e => {
+  const d = e.data || {};
+  if (d.from !== "thumpbox") return;
+  if (d.type === "hello"){                                 // Thumpbox opened later: tell it the song that is open
+    const it = plCurrent && plItem(plCurrent);
+    if (it) plChannel.postMessage({ from: "threeline", type: "song", id: it.id, title: it.title || "", thumpbox: it.thumpbox || null });
+  } else if (d.type === "store"){                          // keep Thumpbox's board with that playlist entry
+    const it = typeof d.id === "string" && plItem(d.id);
+    if (!it) plChannel.postMessage({ from: "threeline", type: "storeFailed", id: d.id, why: "that song is no longer in the playlist" });
+    else if (!plIsBoard(d.preset)) plChannel.postMessage({ from: "threeline", type: "storeFailed", id: d.id, why: "the settings did not come through" });
+    else { it.thumpbox = d.preset; plChanged(); plChannel.postMessage({ from: "threeline", type: "stored", id: it.id }); }
+  }
+};
 
 // After a save: the copy in the list follows the song.
 function plSaved(text, name){
@@ -8857,6 +8876,7 @@ $("#plFiles").addEventListener("change", async e => {
 function plSaveFile(){
   const data = { threelinePlaylist: 1, name: playlist.name || "",
     items: playlist.items.map(it => ({ title: it.title, file: it.file, ...(Number.isInteger(it.shift) ? { shift: it.shift } : {}),
+      ...(it.thumpbox ? { thumpbox: it.thumpbox } : {}),
       song: it.text ? JSON.parse(it.text) : null })) };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
   const a = document.createElement("a");
@@ -8874,7 +8894,8 @@ function plFromFile(text){
       && !confirm(`Replace the playlist “${playlist.name || "Playlist"}” (${playlist.items.length} songs) with this one?`)) return;
   playlist = { name: o.name || "", items: o.items.map(x => ({
     id: plId(), title: x.title || "", file: x.file || "", text: x.song ? JSON.stringify(x.song, null, 2) : null,
-    ...(Number.isInteger(x.shift) && Math.abs(x.shift) <= 12 ? { shift: x.shift } : {}) })) };
+    ...(Number.isInteger(x.shift) && Math.abs(x.shift) <= 12 ? { shift: x.shift } : {}),
+    ...(plIsBoard(x.thumpbox) ? { thumpbox: x.thumpbox } : {}) })) };
   plCurrent = null;
   plChanged();
 }
@@ -8885,7 +8906,7 @@ $("#plList").addEventListener("change", e => {
   const it = plItem(row.dataset.id); if (!it) return;
   if (sel.value === "") delete it.shift; else it.shift = +sel.value;
   plChanged();
-  if (it.id === plCurrent) plTunewarp(it);              // the song that is open: Tunewarp follows at once
+  if (it.id === plCurrent) plAnnounce(it);              // the song that is open: Tunewarp follows at once
 });
 $("#plList").addEventListener("click", e => {
   const b = e.target.closest("button[data-pl]"), row = e.target.closest(".plrow");
@@ -8893,6 +8914,7 @@ $("#plList").addEventListener("click", e => {
   const id = row.dataset.id, k = playlist.items.findIndex(it => it.id === id), it = playlist.items[k];
   switch (b.dataset.pl){
     case "open":  plOpen(id); return;
+    case "tbclear": delete it.thumpbox; plChanged(); return;
     case "link":  plPick("link", id); return;
     case "title": {
       const t = prompt("Title", it.title || "");
