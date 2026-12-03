@@ -275,6 +275,64 @@
     .mark{ background-size:100% var(--mark-h); }
     .btn{ transition:none; }
   }
+  /* ---------------------------------------------------------------
+     The Thumpline look, as in the editor: an espresso band for the
+     hero, warm paper and cream cards below, rust for links and the
+     numbered steps, peach for the one bold mark.
+     --------------------------------------------------------------- */
+  :root{
+    --paper:#f4f1ea; --card:#fffdf8; --ink:#2a2622; --graphite:#7a7066;
+    --rule:#ddd5c8; --rule-soft:#e8e1d5; --mark:#e9a27f; --mark-ink:#2a2622;
+    --accent:#b5532b; --bar:#2a2622; --bar-ink:#f4f1ea; --bar-mute:#bdb3a6; --bar-line:#4a433c;
+    --peach:#e9a27f;
+    --shadow:0 1px 2px rgba(42,38,34,.08), 0 14px 40px rgba(42,38,34,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --paper:#1d1a17; --card:#26221e; --ink:#f1ebe1; --graphite:#b0a598;
+      --rule:#3d3731; --rule-soft:#2f2a25; --mark:#e9a27f; --mark-ink:#2a2622;
+      --accent:#e9a27f; --bar:#14110f; --bar-line:#3a342e;
+      --shadow:0 1px 2px rgba(0,0,0,.5), 0 18px 44px rgba(0,0,0,.44);
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#1d1a17; --card:#26221e; --ink:#f1ebe1; --graphite:#b0a598;
+    --rule:#3d3731; --rule-soft:#2f2a25; --mark:#e9a27f; --mark-ink:#2a2622;
+    --accent:#e9a27f; --bar:#14110f; --bar-line:#3a342e;
+    --shadow:0 1px 2px rgba(0,0,0,.5), 0 18px 44px rgba(0,0,0,.44);
+  }
+  :focus-visible{ outline-color:var(--accent); }
+
+  header{
+    background:var(--bar); color:var(--bar-ink);
+    padding:clamp(56px,10vh,108px) 0 clamp(56px,8vw,88px);
+    border-bottom:1px solid var(--bar-line);
+  }
+  header .wordmark{ color:var(--bar-ink); font-size:1.25rem; font-weight:700; }
+  header .wordmark span span{ color:var(--peach); }
+  header .wordmark .g{ fill:var(--bar-ink) }
+  header .wordmark .l{ fill:var(--bar) }
+  header .wordmark .m{ fill:var(--accent) }
+  header .eyebrow, header .lede, header .note{ color:var(--bar-mute); }
+  header .btn{ background:var(--peach); border-color:var(--peach); color:#2a2622; }
+  header .btn.ghost{ background:transparent; border-color:var(--bar-mute); color:var(--bar-ink); }
+  header .btn.ghost:hover{ background:rgba(244,241,234,.08); border-color:var(--bar-ink); }
+  header :focus-visible{ outline-color:var(--peach); }
+
+  .btn{ border-radius:999px; }
+  .btn.sm{ border-radius:999px; }
+  .plate{ border-radius:12px; }
+  .link:hover{ text-decoration-color:var(--accent); }
+  .step > h3::before{ background:var(--accent); color:#fffdf8; }
+  .demo .hit.playing{ fill:rgba(181,83,43,.22); }
+  .row li::before{ background:var(--accent); opacity:.55; }
+  kbd{ background:var(--card); }
+
+  footer{ background:var(--bar); color:var(--bar-ink); border-top:0; }
+  footer .note{ color:var(--bar-mute); }
+  footer .link{ color:var(--bar-ink); text-decoration-color:var(--bar-line); }
+  footer .link:hover{ text-decoration-color:var(--peach); }
+  footer .btn{ background:var(--peach); border-color:var(--peach); color:#2a2622; }
 </style>
 
 <header>
@@ -287,7 +345,7 @@
           <rect class="m" x="6" y="14.3" width="20" height="3.4" rx="1.7"/>
           <rect class="l" x="6" y="22.1" width="20" height="3.4" rx="1.7"/>
         </svg>
-        <span>Threeline</span>
+        <span>Three<span>line</span></span>
       </div>
       <p class="eyebrow rise">for bass players — working songs out, practising them, learning them</p>
       <h1 class="rise">What to play, where to play it,<br>and <span class="mark">what it's called</span>.</h1>
