@@ -680,6 +680,10 @@
         <div class="row row--editkey"><label>Key</label>
           <select class="fld" id="fKeyEdit" title="Key of the piece. Sets the key signature and how notes are spelled on the staff. Saved with the song; the tab is unaffected."></select>
         </div>
+        <div class="row row--editkey"><label></label>
+          <button class="btn" id="btnGuessKey" style="flex:1" title="Work out the key from the notes and the chord symbols, and set it. Undo puts the old one back.">Guess the key</button>
+        </div>
+        <div class="muted row--editkey" id="keyGuess" hidden style="margin:-2px 0 8px"></div>
         <div class="row row--editkey"><label>View</label>
           <select class="fld" id="fEditView" title="A bass-clef staff over a tab staff, with or without the note names under it. Either way the same notes are saved — click a line of the tab staff to move a note onto that string.">
             <option value="stafftab">Staff + TAB</option>
@@ -6771,6 +6775,102 @@ function parseChord(symbol){
   };
 }
 
+/* ---- Guessing the key ----------------------------------------------------
+   Every pitch class weighed by how long it sounds, and — as a second, equal
+   voice when there are any — the chord symbols, each over the time it lasts.
+   That profile is matched against Krumhansl–Kessler's for all 24 keys; the
+   first and last note and chord, where a bass line so often sits on the
+   tonic, tip the balance. A key signature is shared by a major key and its
+   relative minor, so the call that matters is between signatures. */
+const KK_MAJOR = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
+const KK_MINOR = [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+
+function guessKey(){
+  const noteH = new Array(12).fill(0), chordH = new Array(12).fill(0);
+  let firstNote = null, lastNote = null, firstChord = null, lastChord = null;
+  let sharpish = 0, flattish = 0, pitched = 0;
+  let chord = null, chordLen = 0;
+  const closeChord = () => {
+    if (!chord || !chordLen) return;
+    chord.tones.forEach((t, k) => { chordH[t.pc] += chordLen * (k === 0 ? 1 : 0.6); });
+    if (chord.bassPc !== null) chordH[chord.bassPc] += chordLen * 0.4;
+  };
+  for (const sec of song.sections){
+    if (sec.ref) continue;
+    for (const n of sec.notes){
+      if (n.chord){
+        const c = parseChord(n.chord);
+        if (c){
+          closeChord(); chord = c; chordLen = 0;
+          if (firstChord === null) firstChord = c.rootPc;
+          lastChord = c.rootPc;
+          if (c.prefer === "sharp") sharpish++; else if (c.prefer === "flat") flattish++;
+        }
+      }
+      const len = noteBeats(n);
+      chordLen += len;
+      if (n.rest || n.dead) continue;
+      const mids = gripMidis(n);
+      for (const m of mids) noteH[((m % 12) + 12) % 12] += len / mids.length;
+      const pc = ((mids[0] % 12) + 12) % 12;
+      if (firstNote === null) firstNote = pc;
+      lastNote = pc; pitched++;
+      if (n.spell === "sharp") sharpish++; else if (n.spell === "flat") flattish++;
+    }
+    closeChord(); chord = null; chordLen = 0;   // a chord does not run on into the next section
+  }
+  const total = a => a.reduce((x, y) => x + y, 0);
+  const nT = total(noteH), cT = total(chordH);
+  if (pitched < 4 && !cT) return null;
+  const h = noteH.map((v, i) => (nT ? v / nT : 0) + (cT ? chordH[i] / cT : 0));
+
+  const corr = (prof, t) => {
+    const xs = h, ys = xs.map((_, i) => prof[(i - t + 12) % 12]);
+    const mx = total(xs) / 12, my = total(ys) / 12;
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < 12; i++){ const a = xs[i] - mx, b = ys[i] - my; sxy += a * b; sxx += a * a; syy += b * b; }
+    return sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0;
+  };
+  const bonus = t => 0.06 * (lastNote === t) + 0.03 * (firstNote === t)
+                   + 0.05 * (lastChord === t) + 0.03 * (firstChord === t);
+  const sigOf = pc => { const f = (pc * 7) % 12; return f > 6 ? f - 12 : f; };   // a major tonic → −5…6
+
+  const cands = [];
+  for (let t = 0; t < 12; t++){
+    cands.push({ tonic: t, minor: false, fifths: sigOf(t),           score: corr(KK_MAJOR, t) + bonus(t) });
+    cands.push({ tonic: t, minor: true,  fifths: sigOf((t + 3) % 12), score: corr(KK_MINOR, t) + bonus(t) });
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const best = cands[0];
+  const next = cands.find(c => c.fifths !== best.fifths);
+  const margin = best.score - next.score;
+
+  // F♯ or G♭: whichever way the song itself spells.
+  const settle = c => (c.fifths === 6 && flattish > sharpish) ? Object.assign({}, c, { fifths: -6 }) : c;
+  // Three or four different notes fit several keys, whatever the numbers say.
+  const thin = !cT && noteH.filter(v => v > 0).length < 5;
+  return { best: settle(best), next: settle(next), margin,
+           sure: thin ? "close" : margin >= 0.08 ? "sure" : margin >= 0.03 ? "fairly" : "close" };
+}
+
+// "E minor (1♯)", the tonic named in the song's own language.
+function keyText(c){
+  const t = names(), table = c.fifths < 0 ? t.flat : t.sharp;
+  const sig = c.fifths === 0 ? "no sharps or flats" : Math.abs(c.fifths) + (c.fifths > 0 ? "♯" : "♭");
+  return `${table[c.tonic]} ${c.minor ? "minor" : "major"} (${sig})`;
+}
+
+function applyKeyGuess(){
+  const g = guessKey(), out = $("#keyGuess");
+  out.hidden = false;
+  if (!g){ out.textContent = "Not enough notes or chords yet to tell."; return; }
+  const key = KEYS.find(k => k.fifths === g.best.fifths);
+  if (key && key.id !== (song.key || "C")){ pushUndo(); song.key = key.id; syncFields(); render(); }
+  out.textContent = `Sounds like ${keyText(g.best)}`
+    + (g.sure === "sure" ? "." : g.sure === "fairly" ? ` — fairly sure; else ${keyText(g.next)}.`
+                                                    : ` — a close call with ${keyText(g.next)}.`);
+}
+
 // The chord governing the cursor: the nearest one at or before it in this section.
 function chordInEffect(){
   const ns = curNotes();
@@ -8395,7 +8495,8 @@ $("#fNaming").addEventListener("change", e => {
 // Never re-fingers (contrast #fTuning above); just a redraw.
 // Practice has it in the Score card, Edit in the Song card; both are the one key.
 for (const id of ["#fKey", "#fKeyEdit"])
-  $(id).addEventListener("change", e => { pushUndo(); song.key = e.target.value; syncFields(); render(); });
+  $(id).addEventListener("change", e => { pushUndo(); song.key = e.target.value; $("#keyGuess").hidden = true; syncFields(); render(); });
+$("#btnGuessKey").addEventListener("click", e => { applyKeyGuess(); e.currentTarget.blur(); });
 $("#fNotation").addEventListener("change", e => setNotation(e.target.value));
 $("#fEditView").addEventListener("change", e => { setNotation(e.target.value); e.target.blur(); });
 $("#fTuning").addEventListener("change", e => {
@@ -8690,6 +8791,7 @@ async function openFile(){
 function loadSong(obj){
   if (!obj || !Array.isArray(obj.sections)) throw new Error("Not a transcription file");
   plCurrent = null;                      // the playlist sets it again when it is the one opening
+  const kg = $("#keyGuess"); if (kg) kg.hidden = true;   // a guess was about the song before
   song = {
     version: 1,
     title: obj.title || "Untitled",
