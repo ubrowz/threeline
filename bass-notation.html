@@ -7104,6 +7104,15 @@ function copySelection(){
   slice[slice.length - 1].tie = false;
 
   writeClip(slice);
+  notesCopiedSincePic = true;
+  // The notes themselves live in the editor's own clipboard, but the system one
+  // has to change too: a picture left on it from an earlier paste would
+  // otherwise win the next ⌘V and open the picture window instead of pasting
+  // these. A line of note names takes its place, which is also handy elsewhere.
+  try {
+    const text = "Threeline: " + slice.map(n => n.rest ? "r" : n.dead ? "x" : nameOf(n)).join(" ");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+  } catch(e){}
   renderStatus();
   return slice.length;
 }
@@ -10288,6 +10297,10 @@ $("#picDlg").addEventListener("keydown", e => e.stopPropagation());   // its own
 // event, so the key handler leaves the note paste to happen here (or a moment
 // later, should a browser send no paste event at all).
 let notePasteDue = false;
+// The picture pasted last, by size and type, and whether notes were copied in
+// the editor since: should the system clipboard still hold that same picture
+// (a browser that would not let the copy replace it), ⌘V pastes the notes.
+let lastPicSig = null, notesCopiedSincePic = false;
 function pasteNotesSoon(){
   notePasteDue = true;
   setTimeout(() => { if (notePasteDue){ notePasteDue = false; pasteClipboard(); } }, 60);
@@ -10296,9 +10309,11 @@ document.addEventListener("paste", e => {
   const dt = e.clipboardData;
   const f = dt && [...dt.files].find(x => /^image\//.test(x.type));
   const typing = inField(e.target) && !$("#picDlg").contains(e.target);
-  if (f && !(typing && dt.getData("text/plain")) && !musicLocked()){
+  const stale = f && f.size + "|" + f.type === lastPicSig && notesCopiedSincePic && readClip();
+  if (f && !stale && !(typing && dt.getData("text/plain")) && !musicLocked()){
     e.preventDefault();
     notePasteDue = false;
+    lastPicSig = f.size + "|" + f.type; notesCopiedSincePic = false;
     setPicture(f, "pasted picture");
     return;
   }
