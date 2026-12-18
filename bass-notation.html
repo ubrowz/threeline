@@ -5940,10 +5940,38 @@ const PLAY_LINE = 0.24;      // where a line lands after a turn, from the top
 
 let turnedTo = null;
 
-// Half the visible sheet up or down — Practice's page turn, on Space.
+const PAGE_TURN_MS = 1200;   // how long a half-page turn takes; higher is slower
+
+let pageTurn = null;
+
+// Half the visible sheet up or down — Practice's page turn, on Space. Moved by
+// hand because the browser's own smooth scroll is too quick to follow by eye.
 function scrollHalfPage(dir){
   const area = $("#scrollarea");
-  if (area) area.scrollBy({ top: dir * area.clientHeight / 2, behavior: "smooth" });
+  if (!area) return;
+  const from = area.scrollTop, page = area.clientHeight;
+  // a second press on the way carries on from where the first was heading, but
+  // never more than a screen off, so a held key does not race away
+  const base = pageTurn && pageTurn.dir === dir ? pageTurn.to : from;
+  const to = Math.max(0, Math.min(area.scrollHeight - page,
+    Math.max(from - page, Math.min(from + page, base + dir * page / 2))));
+  stopPageTurn();
+  const turn = pageTurn = { dir, to, set: from, raf: 0 };
+  const start = performance.now();
+  const frame = now => {
+    if (Math.abs(area.scrollTop - turn.set) > 3) return stopPageTurn();   // a hand moved it
+    const f = Math.max(0, Math.min(1, (now - start) / PAGE_TURN_MS));
+    area.scrollTop = from + (to - from) * Math.sin(f * Math.PI / 2);
+    turn.set = area.scrollTop;
+    if (f < 1) turn.raf = requestAnimationFrame(frame);
+    else pageTurn = null;
+  };
+  turn.raf = requestAnimationFrame(frame);
+}
+
+function stopPageTurn(){
+  if (pageTurn) cancelAnimationFrame(pageTurn.raf);
+  pageTurn = null;
 }
 
 // Turn the page a line early rather than dragging the current line to the
@@ -5962,6 +5990,7 @@ function scrollAhead(el){
 
   const target = area.scrollTop + (r.top - a.top) - a.height * PLAY_LINE;
   const most = area.scrollHeight - area.clientHeight;
+  stopPageTurn();
   area.scrollTo({ top: Math.max(0, Math.min(target, most)), behavior: "smooth" });
 }
 
